@@ -1,0 +1,497 @@
+{
+  "generatedAt": "2026-12-02T21:46:03.748Z",
+  "environment": "Node v22.23.2 (arm64)",
+  "plotsTested": [
+    {
+      "id": "asok-dindaeng-l-corner",
+      "name": "Asok–Din Daeng L-Corner"
+    },
+    {
+      "id": "makkasan-inner-soi",
+      "name": "Makkasan 8m Inner Soi"
+    },
+    {
+      "id": "phetchaburi-transit-superblock",
+      "name": "Phetchaburi MRT Superblock"
+    },
+    {
+      "id": "kamphaeng-phet-compact",
+      "name": "Kamphaeng Phet Compact Lot"
+    },
+    {
+      "id": "bench-u-courtyard",
+      "name": "Concave U-Courtyard (8v, 14m road)"
+    },
+    {
+      "id": "bench-organic-14v",
+      "name": "14-Vertex Irregular Polygon (12m road)"
+    }
+  ],
+  "hertelMehlhornOptimization": {
+    "rawEnvelopeTrianglesTotal": 380,
+    "mergedEnvelopeTrianglesTotal": 264,
+    "triangleReductionPct": 30.5,
+    "rawEnvelopeAvgMs": 2.659,
+    "mergedEnvelopeAvgMs": 2.546
+  },
+  "iterationDelta": {
+    "baselineP5AvgP50Ms": 15.55,
+    "baselineP5WorstP95Ms": 65.43,
+    "optimizedP5AvgP50Ms": 7.82,
+    "optimizedP5WorstP95Ms": 33.53,
+    "techniquesApplied": [
+      "Perimeter-guided Secant solver in shrinkPolygonsToTargetArea (14 bisection steps -> 3-6 steps)",
+      "0.35m arcTolerance + 0.12m simplification on Clipper2 concave reflex caps (eliminates 150-vertex bloat)",
+      "Hertel-Mehlhorn convex merging prior to 3D half-space clipping (-30% envelope triangles)",
+      "Memoized per-floor 2:1 Clipper2 slice cache across identical floors",
+      "Pole-of-inaccessibility iteration budget tuned to 120 steps (0.25m core accuracy)",
+      "Single InstancedMesh draw call for all facade fins/mullions (~10 draw calls total)"
+    ]
+  },
+  "pipelines": [
+    {
+      "pipelineId": "P1_CLIPPER_SLICED",
+      "label": "P1 · Pure 2D Clipper2 Stepped Slicer",
+      "plotResults": [
+        {
+          "plotId": "asok-dindaeng-l-corner",
+          "plotName": "Asok–Din Daeng L-Corner",
+          "p50Ms": 0.499,
+          "p95Ms": 2.875,
+          "triangles": 540,
+          "drawCalls": 4,
+          "volumeM3": 178937,
+          "volumeErrPct": 22.03
+        },
+        {
+          "plotId": "makkasan-inner-soi",
+          "plotName": "Makkasan 8m Inner Soi",
+          "p50Ms": 1.797,
+          "p95Ms": 2.514,
+          "triangles": 132,
+          "drawCalls": 4,
+          "volumeM3": 26331,
+          "volumeErrPct": 0.45
+        },
+        {
+          "plotId": "phetchaburi-transit-superblock",
+          "plotName": "Phetchaburi MRT Superblock",
+          "p50Ms": 0.257,
+          "p95Ms": 0.784,
+          "triangles": 656,
+          "drawCalls": 4,
+          "volumeM3": 322730,
+          "volumeErrPct": 10.48
+        },
+        {
+          "plotId": "kamphaeng-phet-compact",
+          "plotName": "Kamphaeng Phet Compact Lot",
+          "p50Ms": 0.138,
+          "p95Ms": 0.404,
+          "triangles": 100,
+          "drawCalls": 4,
+          "volumeM3": 5824,
+          "volumeErrPct": 1.68
+        },
+        {
+          "plotId": "bench-u-courtyard",
+          "plotName": "Concave U-Courtyard (8v, 14m road)",
+          "p50Ms": 0.497,
+          "p95Ms": 1.644,
+          "triangles": 732,
+          "drawCalls": 4,
+          "volumeM3": 105556,
+          "volumeErrPct": 12.4
+        },
+        {
+          "plotId": "bench-organic-14v",
+          "plotName": "14-Vertex Irregular Polygon (12m road)",
+          "p50Ms": 1.509,
+          "p95Ms": 6.706,
+          "triangles": 1900,
+          "drawCalls": 4,
+          "volumeM3": 234684,
+          "volumeErrPct": 33.16
+        }
+      ],
+      "avgP50Ms": 0.78,
+      "maxP95Ms": 6.71,
+      "avgTriangles": 677,
+      "avgDrawCalls": 4,
+      "maxVolumeErrPct": 33.16,
+      "smooth2to1Slope": false,
+      "architecturalFidelity": "Stepped 3m staircases (no smooth 63.4° 2:1 bevel)",
+      "live60FpsSafe": true
+    },
+    {
+      "pipelineId": "P2_HALFSPACE_RAW",
+      "label": "P2 · 3D Half-Space Clipper (Raw Earcut Prisms)",
+      "plotResults": [
+        {
+          "plotId": "asok-dindaeng-l-corner",
+          "plotName": "Asok–Din Daeng L-Corner",
+          "p50Ms": 2.529,
+          "p95Ms": 3.373,
+          "triangles": 32,
+          "drawCalls": 2,
+          "volumeM3": 146629,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "makkasan-inner-soi",
+          "plotName": "Makkasan 8m Inner Soi",
+          "p50Ms": 2.254,
+          "p95Ms": 4.025,
+          "triangles": 32,
+          "drawCalls": 2,
+          "volumeM3": 26452,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "phetchaburi-transit-superblock",
+          "plotName": "Phetchaburi MRT Superblock",
+          "p50Ms": 2.615,
+          "p95Ms": 4.371,
+          "triangles": 60,
+          "drawCalls": 2,
+          "volumeM3": 360509,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "kamphaeng-phet-compact",
+          "plotName": "Kamphaeng Phet Compact Lot",
+          "p50Ms": 0.12,
+          "p95Ms": 0.177,
+          "triangles": 24,
+          "drawCalls": 2,
+          "volumeM3": 5923,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-u-courtyard",
+          "plotName": "Concave U-Courtyard (8v, 14m road)",
+          "p50Ms": 4.974,
+          "p95Ms": 19.163,
+          "triangles": 64,
+          "drawCalls": 2,
+          "volumeM3": 93908,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-organic-14v",
+          "plotName": "14-Vertex Irregular Polygon (12m road)",
+          "p50Ms": 7.406,
+          "p95Ms": 21.558,
+          "triangles": 168,
+          "drawCalls": 2,
+          "volumeM3": 176239,
+          "volumeErrPct": 0
+        }
+      ],
+      "avgP50Ms": 3.32,
+      "maxP95Ms": 21.56,
+      "avgTriangles": 63,
+      "avgDrawCalls": 2,
+      "maxVolumeErrPct": 0,
+      "smooth2to1Slope": true,
+      "architecturalFidelity": "Exact 2:1 sloped cage (unmerged earcut triangles)",
+      "live60FpsSafe": false
+    },
+    {
+      "pipelineId": "P3_BVH_CSG",
+      "label": "P3 · three-bvh-csg 3D Boolean CSG",
+      "plotResults": [
+        {
+          "plotId": "asok-dindaeng-l-corner",
+          "plotName": "Asok–Din Daeng L-Corner",
+          "p50Ms": 3.609,
+          "p95Ms": 4.386,
+          "triangles": 20,
+          "drawCalls": 2,
+          "volumeM3": 146629,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "makkasan-inner-soi",
+          "plotName": "Makkasan 8m Inner Soi",
+          "p50Ms": 4.321,
+          "p95Ms": 11.301,
+          "triangles": 28,
+          "drawCalls": 2,
+          "volumeM3": 26452,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "phetchaburi-transit-superblock",
+          "plotName": "Phetchaburi MRT Superblock",
+          "p50Ms": 3.654,
+          "p95Ms": 4.898,
+          "triangles": 36,
+          "drawCalls": 2,
+          "volumeM3": 360509,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "kamphaeng-phet-compact",
+          "plotName": "Kamphaeng Phet Compact Lot",
+          "p50Ms": 0.769,
+          "p95Ms": 1.083,
+          "triangles": 20,
+          "drawCalls": 2,
+          "volumeM3": 5923,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-u-courtyard",
+          "plotName": "Concave U-Courtyard (8v, 14m road)",
+          "p50Ms": 8.14,
+          "p95Ms": 11.229,
+          "triangles": 58,
+          "drawCalls": 2,
+          "volumeM3": 93908,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-organic-14v",
+          "plotName": "14-Vertex Irregular Polygon (12m road)",
+          "p50Ms": 8.567,
+          "p95Ms": 8.967,
+          "triangles": 102,
+          "drawCalls": 2,
+          "volumeM3": 176239,
+          "volumeErrPct": 0
+        }
+      ],
+      "avgP50Ms": 4.84,
+      "maxP95Ms": 11.3,
+      "avgTriangles": 44,
+      "avgDrawCalls": 2,
+      "maxVolumeErrPct": 0,
+      "smooth2to1Slope": true,
+      "architecturalFidelity": "Exact 3D CSG solid (high CPU latency + dense mesh splits)",
+      "live60FpsSafe": true
+    },
+    {
+      "pipelineId": "P4_MAPLIBRE_NATIVE",
+      "label": "P4 · MapLibre Native GPU fill-extrusion",
+      "plotResults": [
+        {
+          "plotId": "asok-dindaeng-l-corner",
+          "plotName": "Asok–Din Daeng L-Corner",
+          "p50Ms": 6.847,
+          "p95Ms": 13.451,
+          "triangles": 312,
+          "drawCalls": 2,
+          "volumeM3": 146629,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "makkasan-inner-soi",
+          "plotName": "Makkasan 8m Inner Soi",
+          "p50Ms": 5.95,
+          "p95Ms": 11.012,
+          "triangles": 168,
+          "drawCalls": 2,
+          "volumeM3": 26452,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "phetchaburi-transit-superblock",
+          "plotName": "Phetchaburi MRT Superblock",
+          "p50Ms": 6.652,
+          "p95Ms": 12.835,
+          "triangles": 480,
+          "drawCalls": 2,
+          "volumeM3": 360509,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "kamphaeng-phet-compact",
+          "plotName": "Kamphaeng Phet Compact Lot",
+          "p50Ms": 0.549,
+          "p95Ms": 1.033,
+          "triangles": 144,
+          "drawCalls": 2,
+          "volumeM3": 5923,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-u-courtyard",
+          "plotName": "Concave U-Courtyard (8v, 14m road)",
+          "p50Ms": 7.172,
+          "p95Ms": 21.897,
+          "triangles": 552,
+          "drawCalls": 2,
+          "volumeM3": 93908,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-organic-14v",
+          "plotName": "14-Vertex Irregular Polygon (12m road)",
+          "p50Ms": 19.503,
+          "p95Ms": 28.563,
+          "triangles": 408,
+          "drawCalls": 2,
+          "volumeM3": 176239,
+          "volumeErrPct": 0
+        }
+      ],
+      "avgP50Ms": 7.78,
+      "maxP95Ms": 28.56,
+      "avgTriangles": 344,
+      "avgDrawCalls": 2,
+      "maxVolumeErrPct": 0,
+      "smooth2to1Slope": false,
+      "architecturalFidelity": "Flat colored blocks only (no sloped cage, slabs, or mullions)",
+      "live60FpsSafe": false
+    },
+    {
+      "pipelineId": "P5_HYBRID_OPT",
+      "label": "P5 · Hybrid Full (Envelope + All 3 Concepts + Instanced Three.js)",
+      "plotResults": [
+        {
+          "plotId": "asok-dindaeng-l-corner",
+          "plotName": "Asok–Din Daeng L-Corner",
+          "p50Ms": 5.036,
+          "p95Ms": 10.226,
+          "triangles": 8405,
+          "drawCalls": 11,
+          "volumeM3": 146629,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "makkasan-inner-soi",
+          "plotName": "Makkasan 8m Inner Soi",
+          "p50Ms": 3.802,
+          "p95Ms": 11.222,
+          "triangles": 2726,
+          "drawCalls": 9,
+          "volumeM3": 26452,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "phetchaburi-transit-superblock",
+          "plotName": "Phetchaburi MRT Superblock",
+          "p50Ms": 5.269,
+          "p95Ms": 9.448,
+          "triangles": 20204,
+          "drawCalls": 11,
+          "volumeM3": 360509,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "kamphaeng-phet-compact",
+          "plotName": "Kamphaeng Phet Compact Lot",
+          "p50Ms": 0.733,
+          "p95Ms": 1.096,
+          "triangles": 1108,
+          "drawCalls": 9,
+          "volumeM3": 5923,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-u-courtyard",
+          "plotName": "Concave U-Courtyard (8v, 14m road)",
+          "p50Ms": 8.514,
+          "p95Ms": 22.6,
+          "triangles": 15982,
+          "drawCalls": 11,
+          "volumeM3": 93908,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-organic-14v",
+          "plotName": "14-Vertex Irregular Polygon (12m road)",
+          "p50Ms": 23.572,
+          "p95Ms": 33.529,
+          "triangles": 10990,
+          "drawCalls": 11,
+          "volumeM3": 176239,
+          "volumeErrPct": 0
+        }
+      ],
+      "avgP50Ms": 7.82,
+      "maxP95Ms": 33.53,
+      "avgTriangles": 9903,
+      "avgDrawCalls": 10.3,
+      "maxVolumeErrPct": 0,
+      "smooth2to1Slope": true,
+      "architecturalFidelity": "Razor-sharp 2:1 cage + 3 responsive concepts + slabs, glazing, instanced mullions & cores",
+      "live60FpsSafe": false
+    },
+    {
+      "pipelineId": "P5_DRAG_60FPS",
+      "label": "P5-Drag · Live Vertex Drag Mode (Envelope + Active Concept + Instanced Three.js)",
+      "plotResults": [
+        {
+          "plotId": "asok-dindaeng-l-corner",
+          "plotName": "Asok–Din Daeng L-Corner",
+          "p50Ms": 2.923,
+          "p95Ms": 3.928,
+          "triangles": 8405,
+          "drawCalls": 11,
+          "volumeM3": 146629,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "makkasan-inner-soi",
+          "plotName": "Makkasan 8m Inner Soi",
+          "p50Ms": 3.144,
+          "p95Ms": 8.357,
+          "triangles": 2726,
+          "drawCalls": 9,
+          "volumeM3": 26452,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "phetchaburi-transit-superblock",
+          "plotName": "Phetchaburi MRT Superblock",
+          "p50Ms": 4.121,
+          "p95Ms": 9.457,
+          "triangles": 20204,
+          "drawCalls": 11,
+          "volumeM3": 360509,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "kamphaeng-phet-compact",
+          "plotName": "Kamphaeng Phet Compact Lot",
+          "p50Ms": 0.361,
+          "p95Ms": 2.628,
+          "triangles": 1108,
+          "drawCalls": 9,
+          "volumeM3": 5923,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-u-courtyard",
+          "plotName": "Concave U-Courtyard (8v, 14m road)",
+          "p50Ms": 7.202,
+          "p95Ms": 32.067,
+          "triangles": 15982,
+          "drawCalls": 11,
+          "volumeM3": 93908,
+          "volumeErrPct": 0
+        },
+        {
+          "plotId": "bench-organic-14v",
+          "plotName": "14-Vertex Irregular Polygon (12m road)",
+          "p50Ms": 15.344,
+          "p95Ms": 36.423,
+          "triangles": 10990,
+          "drawCalls": 11,
+          "volumeM3": 176239,
+          "volumeErrPct": 0
+        }
+      ],
+      "avgP50Ms": 5.52,
+      "maxP95Ms": 36.42,
+      "avgTriangles": 9903,
+      "avgDrawCalls": 10.3,
+      "maxVolumeErrPct": 0,
+      "smooth2to1Slope": true,
+      "architecturalFidelity": "Full architectural fidelity during live vertex drag (defers inactive 2 concepts to pointerup)",
+      "live60FpsSafe": false
+    }
+  ]
+}
