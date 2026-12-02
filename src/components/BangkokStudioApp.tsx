@@ -200,6 +200,12 @@ export function BangkokStudioApp() {
         </Tabs>
 
         <div className="hidden xl:flex items-center gap-2 shrink-0">
+          <a
+            href="/review"
+            className="inline-flex items-center h-9 px-3 border-2 border-[#0E0E0E] bg-[#FAF9F5] text-xs font-bold uppercase tracking-wider hover:bg-[#0E0E0E] hover:text-[#F4F3EE] transition-colors"
+          >
+            FULL REPORT
+          </a>
           <Badge
             variant="outline"
             className="text-xs py-1 px-2.5"
