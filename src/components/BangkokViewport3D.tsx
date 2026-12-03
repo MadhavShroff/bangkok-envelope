@@ -521,17 +521,29 @@ export function BangkokViewport3D({
       );
 
       // Parallel fetch of ALL authoritative Tao Poon พ.3-6 GIS datasets via signed binary API (/api/scene-pack)
-      const [z2556, zDraft, parcels, bmaBldgs, bmaRoads, elevatedInfra, busStops, transit] =
-        await Promise.all([
-          fetchProtectedSceneLayer("zoning2556"),
-          fetchProtectedSceneLayer("zoningDraft4"),
-          fetchProtectedSceneLayer("parcels"),
-          fetchProtectedSceneLayer("buildings"),
-          fetchProtectedSceneLayer("roads"),
-          fetchProtectedSceneLayer("elevated"),
-          fetchProtectedSceneLayer("busStops"),
-          fetchProtectedSceneLayer("transit"),
-        ]);
+      const [
+        z2556,
+        zDraft,
+        parcels,
+        bmaBldgs,
+        bmaRoads,
+        roadCurbs,
+        mobility,
+        elevatedInfra,
+        busStops,
+        transit,
+      ] = await Promise.all([
+        fetchProtectedSceneLayer("zoning2556"),
+        fetchProtectedSceneLayer("zoningDraft4"),
+        fetchProtectedSceneLayer("parcels"),
+        fetchProtectedSceneLayer("buildings"),
+        fetchProtectedSceneLayer("roads"),
+        fetchProtectedSceneLayer("roadCurbs"),
+        fetchProtectedSceneLayer("mobility"),
+        fetchProtectedSceneLayer("elevated"),
+        fetchProtectedSceneLayer("busStops"),
+        fetchProtectedSceneLayer("transit"),
+      ]);
 
       setLoadingStage("COMPILING UTM 47N SPATIAL GRID & 3D INFRASTRUCTURE...");
 
@@ -655,6 +667,58 @@ export function BangkokViewport3D({
         });
       }
 
+      // Surveyed BMA 1:1000 Road Carriageway Asphalt & Concrete Curbs (CPUD_Basemap_2568)
+      if (roadCurbs) {
+        map.addSource("bma-road-curbs", { type: "geojson", data: roadCurbs });
+        map.addLayer({
+          id: "bma-road-curbs-fill",
+          type: "fill",
+          source: "bma-road-curbs",
+          paint: {
+            "fill-color": "#55534E",
+            "fill-opacity": 0.68,
+          },
+        });
+        map.addLayer({
+          id: "bma-road-curbs-edge",
+          type: "line",
+          source: "bma-road-curbs",
+          paint: {
+            "line-color": "#FAF9F5",
+            "line-width": 1.6,
+            "line-opacity": 0.85,
+          },
+        });
+      }
+
+      // Verified Disjoint Pedestrian Walkways (54 real OSM footways + BMA curb sidewalks, >=2.8m clear of car lanes)
+      if (mobility) {
+        map.addSource("tao-poon-mobility", { type: "geojson", data: mobility });
+        map.addLayer({
+          id: "mobility-walkways-line",
+          type: "line",
+          source: "tao-poon-mobility",
+          filter: ["==", ["get", "kind"], "pedestrian_walkway"],
+          paint: {
+            "line-color": "#DCD8CC",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 15.5, 2.2, 18.5, 6.0],
+            "line-opacity": 0.78,
+          },
+        });
+        map.addLayer({
+          id: "mobility-walkways-accent",
+          type: "line",
+          source: "tao-poon-mobility",
+          filter: ["==", ["get", "kind"], "pedestrian_walkway"],
+          paint: {
+            "line-color": "#4E7A5B",
+            "line-width": 1.1,
+            "line-dasharray": [3, 3],
+            "line-opacity": 0.55,
+          },
+        });
+      }
+
       if (bmaRoads) {
         bmaRoadsRef.current = (bmaRoads.features ?? []) as unknown as BmaRoadFeature[];
         map.addSource("bma-roads", { type: "geojson", data: bmaRoads });
@@ -666,20 +730,21 @@ export function BangkokViewport3D({
             "line-color": [
               "case",
               [">=", ["coalesce", ["get", "effective_width"], 0], 18],
-              "#0E0E0E",
+              "#F4F3EE",
               [">=", ["coalesce", ["get", "effective_width"], 0], 10],
-              "#57554F",
+              "#E2DFD5",
               "#9A968E",
             ],
             "line-width": [
               "interpolate",
               ["linear"],
               ["coalesce", ["get", "effective_width"], 6],
-              4, 1.5,
-              12, 3,
-              30, 5.5,
+              4, 1.0,
+              12, 1.6,
+              30, 2.2,
             ],
-            "line-opacity": 0.45,
+            "line-dasharray": [5, 5],
+            "line-opacity": 0.65,
           },
         });
       }
@@ -733,9 +798,9 @@ export function BangkokViewport3D({
       st.infraGroup.add(infraBundle.group);
       st.infraBundle = infraBundle;
 
-      // Living Animated Bangkok Urban Context (4 Draw Calls: GPU Birds + Cars + MRT Trains + Plaza Pedestrians!)
+      // Living Animated Bangkok Urban Context (Sculpted Cars in LHT + Hovering EVE Humans on Disjoint Walkways + MRT Trains + Birds + Streetscape!)
       const livingBundle = createLivingBangkokScene(
-        bmaRoads,
+        mobility,
         elevatedInfra,
         ZONE_ANCHOR_LNGLAT
       );
@@ -1098,7 +1163,7 @@ export function BangkokViewport3D({
     const t0 = performance.now();
     const step = (now: number) => {
       rafId = requestAnimationFrame(step);
-      if (document.hidden || now - lastTick < 33) return;
+      if (document.hidden || now - lastTick < 50) return;
       lastTick = now;
       const st = threeStateRef.current;
       if (st.livingBundle) {
@@ -1130,7 +1195,14 @@ export function BangkokViewport3D({
         if (layer.type === "background") {
           map.setPaintProperty(layer.id, "background-opacity", mapOpacity);
         } else if (layer.type === "fill") {
-          const base = layer.id === "bma-parcels-fill" ? 0.08 : layer.id === "zoning-p3-fill" ? 0.055 : 0.9;
+          const base =
+            layer.id === "bma-parcels-fill"
+              ? 0.08
+              : layer.id === "zoning-p3-fill"
+                ? 0.055
+                : layer.id === "bma-road-curbs-fill"
+                  ? 0.68
+                  : 0.9;
           map.setPaintProperty(layer.id, "fill-opacity", base * mapOpacity);
         } else if (layer.type === "raster") {
           map.setPaintProperty(layer.id, "raster-opacity", 0.88 * mapOpacity);
@@ -1601,7 +1673,7 @@ export function BangkokViewport3D({
 
       {/* Floating Hover-to-Inspect Real Surrounding Building Pill & Assembly / Site Warnings */}
       {(hoveredBuilding || assemblyNotice || (result.rules.siteWarnings && result.rules.siteWarnings.length > 0)) && (
-        <div className="absolute top-24 left-3 z-10 flex flex-col gap-1.5 pointer-events-none max-w-sm">
+        <div className="absolute top-36 left-3 z-10 flex flex-col gap-1.5 pointer-events-none max-w-sm">
           {result.rules.siteWarnings?.map((w, i) => (
             <div
               key={i}

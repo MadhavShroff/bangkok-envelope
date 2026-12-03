@@ -832,12 +832,20 @@ export function buildContextBuildingsMesh(
 function appendRibbonBox(
   pts: Vec2[],
   widthM: number,
-  deckBottomZ: number,
-  deckTopZ: number,
+  girderThicknessM: number,
+  zAtDistFrac: (frac: number) => number,
   positions: number[],
   normals: number[]
 ) {
   const halfW = widthM * 0.5;
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    cum.push(total);
+  }
+  if (total < 0.2) return;
+
   const pushQuad = (
     a: [number, number, number],
     b: [number, number, number],
@@ -864,6 +872,12 @@ function appendRibbonBox(
     const lx = (-dy / len) * halfW;
     const ly = (dx / len) * halfW;
 
+    const zTop0 = zAtDistFrac(cum[i] / total);
+    const zTop1 = zAtDistFrac(cum[i + 1] / total);
+    const zBot0 = Math.max(0.05, zTop0 - girderThicknessM);
+    const zBot1 = Math.max(0.05, zTop1 - girderThicknessM);
+    const parapetH = Math.min(0.9, Math.max(0.35, girderThicknessM * 0.6));
+
     const aL: Vec2 = [p0[0] + lx, p0[1] + ly];
     const aR: Vec2 = [p0[0] - lx, p0[1] - ly];
     const bL: Vec2 = [p1[0] + lx, p1[1] + ly];
@@ -871,34 +885,34 @@ function appendRibbonBox(
 
     // Top deck
     pushQuad(
-      [aR[0], aR[1], deckTopZ],
-      [bR[0], bR[1], deckTopZ],
-      [bL[0], bL[1], deckTopZ],
-      [aL[0], aL[1], deckTopZ],
+      [aR[0], aR[1], zTop0],
+      [bR[0], bR[1], zTop1],
+      [bL[0], bL[1], zTop1],
+      [aL[0], aL[1], zTop0],
       0, 0, 1
     );
     // Underside soffit
     pushQuad(
-      [aL[0], aL[1], deckBottomZ],
-      [bL[0], bL[1], deckBottomZ],
-      [bR[0], bR[1], deckBottomZ],
-      [aR[0], aR[1], deckBottomZ],
+      [aL[0], aL[1], zBot0],
+      [bL[0], bL[1], zBot1],
+      [bR[0], bR[1], zBot1],
+      [aR[0], aR[1], zBot0],
       0, 0, -1
     );
     // Left parapet side
     pushQuad(
-      [aL[0], aL[1], deckBottomZ],
-      [aL[0], aL[1], deckTopZ + 0.9],
-      [bL[0], bL[1], deckTopZ + 0.9],
-      [bL[0], bL[1], deckBottomZ],
+      [aL[0], aL[1], zBot0],
+      [aL[0], aL[1], zTop0 + parapetH],
+      [bL[0], bL[1], zTop1 + parapetH],
+      [bL[0], bL[1], zBot1],
       lx / halfW, ly / halfW, 0
     );
     // Right parapet side
     pushQuad(
-      [aR[0], aR[1], deckBottomZ],
-      [bR[0], bR[1], deckBottomZ],
-      [bR[0], bR[1], deckTopZ + 0.9],
-      [aR[0], aR[1], deckTopZ + 0.9],
+      [aR[0], aR[1], zBot0],
+      [bR[0], bR[1], zBot1],
+      [bR[0], bR[1], zTop1 + parapetH],
+      [aR[0], aR[1], zTop0 + parapetH],
       -lx / halfW, -ly / halfW, 0
     );
   }
@@ -916,10 +930,11 @@ export interface ElevatedInfraBundle {
 
 /**
  * Builds 1:1 3D Elevated Bangkok Infrastructure in Anchored UTM 47N:
- * - Road flyovers & overpasses (concrete deck + piers)
- * - MRT Blue Line (13.5m) & MRT Purple Line (21.0m) double-deck rail viaducts + piers
+ * - Road flyovers (smooth ramp approaches) & flat Khlong Prapa canal bridges (no floating stilts!)
+ * - MRT Blue Line (14.5m lower deck + smooth Bang Sue tunnel portal ramp diving to z=0.5m!)
+ * - MRT Purple Line (21.5m upper deck crossing over MRT Tao Poon)
  * - MRT Tao Poon 3D elevated interchange station canopy (28m high!)
- * - Instanced 3D Bangkok bus stop shelters
+ * - Open-sided architectural BMTA bus stop shelters
  */
 export function buildElevatedInfraGroup(
   elevatedFc: GeoJSON.FeatureCollection | null,
@@ -950,48 +965,92 @@ export function buildElevatedInfraGroup(
     if (coords.length < 2) continue;
 
     const pts: Vec2[] = coords.map((c) => lngLatToLocalMeters([c[0], c[1]], anchorLngLat));
+    let totalLen = 0;
+    for (let i = 1; i < pts.length; i++) {
+      totalLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
+    if (totalLen < 3) continue;
+
     const p = (f.properties ?? {}) as Record<string, unknown>;
     const kind = String(p.kind ?? "road_flyover");
-    const elevM = Math.max(5.5, Number(p.elevation_m ?? 7.5));
     const widthM = Math.max(6.0, Number(p.width_m ?? 9.0));
     const name = String(p.name ?? "").toLowerCase();
 
+    let zProfile: (frac: number) => number;
+    let girderThick = 1.15;
+    let placePiers = true;
+
     if (kind === "rail_viaduct") {
       viaductCount++;
-      const isPurple = elevM >= 18 || name.includes("purple") || name.includes("ฉลอง");
+      // Classify strictly by actual Bangkok transit line name (never mis-color Blue Line as Purple!)
+      const isBlue = name.includes("blue") || name.includes("เฉลิมรัชมงคล");
+      const isPurple = !isBlue && (name.includes("purple") || name.includes("ม่วง") || name.includes("ฉลอง"));
+      girderThick = 1.65;
+
+      if (isBlue && totalLen < 120) {
+        // Real MRT Blue Line Bang Sue Tunnel Portal Ramp (slopes smoothly from z=0.5m east portal -> 14.5m elevated viaduct!)
+        zProfile = (frac: number) => 0.6 + frac * 13.9;
+      } else if (isBlue) {
+        zProfile = () => 14.5; // MRT Blue Line lower elevated deck
+      } else {
+        zProfile = () => 21.5; // MRT Purple Line upper elevated deck crossing over Tao Poon
+      }
+
       appendRibbonBox(
         pts,
         widthM,
-        elevM - 1.7,
-        elevM,
+        girderThick,
+        zProfile,
         isPurple ? purpleDeckPos : blueDeckPos,
         isPurple ? purpleDeckNorm : blueDeckNorm
       );
     } else {
       flyoverCount++;
-      appendRibbonBox(pts, widthM, elevM - 1.15, elevM, roadDeckPos, roadDeckNorm);
+      if (totalLen < 55) {
+        // Real ground-level canal culvert bridge (Khlong Prapa / drainage crossing) — sits cleanly at z=1.1m, NO tall stilts!
+        zProfile = () => 1.15;
+        girderThick = 0.65;
+        placePiers = false;
+      } else {
+        // Real multi-span Bangkok arterial overpass flyover (smooth ramps at ends -> 6.8m clearance mid-span)
+        const deckH = 6.8;
+        zProfile = (frac: number) => {
+          const edgeRamp = Math.min(1, Math.min(frac, 1 - frac) / 0.14);
+          return 0.8 + (deckH - 0.8) * edgeRamp;
+        };
+      }
+      appendRibbonBox(pts, widthM, girderThick, zProfile, roadDeckPos, roadDeckNorm);
     }
 
-    // Place reinforced concrete piers every ~28m along the elevated alignment
-    let distAcc = 12;
-    const spacing = kind === "rail_viaduct" ? 28 : 26;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (seg < 0.5) continue;
-      let s = distAcc;
-      while (s < seg) {
-        const t = s / seg;
-        pierSpots.push({
-          x: a[0] + (b[0] - a[0]) * t,
-          y: a[1] + (b[1] - a[1]) * t,
-          h: elevM - (kind === "rail_viaduct" ? 1.6 : 1.0),
-          r: kind === "rail_viaduct" ? 0.95 : 0.65,
-        });
-        s += spacing;
+    // Place reinforced concrete piers every ~28m along truly elevated segments (h >= 3.5m)
+    if (placePiers) {
+      let distAcc = 12;
+      let walked = 0;
+      const spacing = kind === "rail_viaduct" ? 28 : 26;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (seg < 0.5) continue;
+        let s = distAcc;
+        while (s < seg) {
+          const t = s / seg;
+          const frac = (walked + s) / totalLen;
+          const zHere = zProfile(frac);
+          const pierH = zHere - girderThick + 0.15;
+          if (pierH >= 2.8) {
+            pierSpots.push({
+              x: a[0] + (b[0] - a[0]) * t,
+              y: a[1] + (b[1] - a[1]) * t,
+              h: pierH,
+              r: kind === "rail_viaduct" ? 0.95 : 0.65,
+            });
+          }
+          s += spacing;
+        }
+        distAcc = s - seg;
+        walked += seg;
       }
-      distAcc = s - seg;
     }
   }
 
@@ -1096,7 +1155,7 @@ export function buildElevatedInfraGroup(
     triangles += 24;
   }
 
-  // Draw Call 6: Instanced 3D Bangkok Bus Stop Shelters
+  // Draw Call 6: Architectural Open-Sided Bangkok BMTA Bus Stop Shelters (columns + cantilevered canopy + totem!)
   const busCoords: Vec2[] = [];
   for (const f of busStopsFc?.features ?? []) {
     if (f.geometry?.type === "Point") {
@@ -1106,11 +1165,49 @@ export function buildElevatedInfraGroup(
   }
   busStopCount = busCoords.length;
   if (busCoords.length > 0) {
-    const stopGeo = new THREE.BoxGeometry(5.2, 2.0, 2.9);
+    const sPos: number[] = [];
+    const sNorm: number[] = [];
+    const sCol: number[] = [];
+    const addColoredBox = (
+      cx: number,
+      cy: number,
+      cz: number,
+      w: number,
+      d: number,
+      h: number,
+      rgb: [number, number, number]
+    ) => {
+      const g = new THREE.BoxGeometry(w, d, h);
+      g.translate(cx, cy, cz);
+      const nonIdx = g.toNonIndexed();
+      const pos = nonIdx.getAttribute("position").array;
+      const nrm = nonIdx.getAttribute("normal").array;
+      for (let i = 0; i < pos.length; i += 3) {
+        sPos.push(pos[i], pos[i + 1], pos[i + 2]);
+        sNorm.push(nrm[i], nrm[i + 1], nrm[i + 2]);
+        sCol.push(rgb[0], rgb[1], rgb[2]);
+      }
+      g.dispose();
+      nonIdx.dispose();
+    };
+    // Concrete curb pad, 2 dark steel columns, bench, cantilevered metal canopy + BMTA blue fascia strip
+    addColoredBox(0, 0, 0.12, 5.4, 2.1, 0.24, [0.76, 0.74, 0.70]);
+    addColoredBox(-1.9, -0.65, 1.5, 0.16, 0.16, 2.75, [0.16, 0.18, 0.20]);
+    addColoredBox(1.9, -0.65, 1.5, 0.16, 0.16, 2.75, [0.16, 0.18, 0.20]);
+    addColoredBox(0, -0.72, 1.45, 3.6, 0.08, 1.9, [0.45, 0.62, 0.72]); // back glass wind screen
+    addColoredBox(0, -0.35, 0.55, 3.2, 0.45, 0.14, [0.30, 0.28, 0.25]); // waiting bench
+    addColoredBox(0, 0.0, 2.92, 5.6, 2.2, 0.16, [0.88, 0.89, 0.90]); // cantilevered canopy
+    addColoredBox(0, 1.06, 2.92, 5.6, 0.10, 0.28, [0.11, 0.40, 0.82]); // BMTA blue fascia
+    addColoredBox(2.55, 0.55, 1.65, 0.45, 0.14, 2.9, [0.85, 0.18, 0.18]); // route sign totem
+
+    const stopGeo = new THREE.BufferGeometry();
+    stopGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(sPos), 3));
+    stopGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(sNorm), 3));
+    stopGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(sCol), 3));
     const stopMat = new THREE.MeshStandardMaterial({
-      color: 0x1c64d4, // Classic Bangkok BMTA blue bus shelter accent
-      roughness: 0.45,
-      metalness: 0.3,
+      vertexColors: true,
+      roughness: 0.42,
+      metalness: 0.28,
     });
     const stopInst = new THREE.InstancedMesh(stopGeo, stopMat, busCoords.length);
     const arr = stopInst.instanceMatrix.array as Float32Array;
@@ -1121,7 +1218,7 @@ export function buildElevatedInfraGroup(
       arr[o + 10] = 1;
       arr[o + 12] = busCoords[i][0];
       arr[o + 13] = busCoords[i][1];
-      arr[o + 14] = 1.45;
+      arr[o + 14] = 0;
       arr[o + 15] = 1;
     }
     stopInst.instanceMatrix.needsUpdate = true;
@@ -1129,7 +1226,7 @@ export function buildElevatedInfraGroup(
     group.add(stopInst);
     disposables.push(stopGeo, stopMat);
     drawCalls++;
-    triangles += busCoords.length * 12;
+    triangles += busCoords.length * (sPos.length / 9);
   }
 
   return {

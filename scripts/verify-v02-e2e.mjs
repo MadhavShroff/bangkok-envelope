@@ -7,6 +7,8 @@ const { chromium } = require("playwright");
 const BASE = "http://127.0.0.1:3456";
 const OUT_DIR = "/home/madhavshroff/projects/bangkok-envelope/public/review-shots";
 fs.mkdirSync(OUT_DIR, { recursive: true });
+const snap = (page, file) =>
+  page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled", timeout: 60000 });
 
 async function main() {
   const browser = await chromium.launch({
@@ -84,9 +86,22 @@ async function main() {
     throw new Error("Hero studio checks failed!");
   }
 
-  // Shot 1: Hero Tao Poon พ.3-6 with real neighbors, flyovers, foliage, pool
-  await page.screenshot({ path: path.join(OUT_DIR, "01-v02-taopoon-p36-hero.png") });
+  // Shot 1: Hero Tao Poon พ.3-6 with real neighbors, asphalt curbs, flyovers, sculpted cars, EVE pedestrians
+  await snap(page, "01-v02-taopoon-p36-hero.png");
   console.log("   Captured 01-v02-taopoon-p36-hero.png");
+
+  // Shot 1B: Street-level zoom-in close-up to inspect sculpted cars, hovering EVE humans on sidewalks, and asphalt curbs!
+  await page.mouse.move(720, 480);
+  for (let z = 0; z < 5; z++) {
+    await page.mouse.wheel(0, -320);
+    await page.waitForTimeout(180);
+  }
+  await page.waitForTimeout(1200);
+  await snap(page, "09-v03-street-realism-closeup.png");
+  console.log("   Captured 09-v03-street-realism-closeup.png");
+  // Reset camera cleanly
+  await page.getByRole("button", { name: /^RESET$/i }).click();
+  await page.waitForTimeout(700);
 
   // Shot 2: Switch to Superblock #1601 -> Concept 03 (Twin-Wing Skybridge) -> Isolated 3D Turntable!
   console.log("2. Testing Creative Twin-Wing Skybridge in Isolated 3D Turntable...");
@@ -103,7 +118,7 @@ async function main() {
   await page.mouse.move(850, 420, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(600);
-  await page.screenshot({ path: path.join(OUT_DIR, "02-v02-turntable-3d.png") });
+  await snap(page, "02-v02-turntable-3d.png");
   console.log("   Captured 02-v02-turntable-3d.png (Twin-Wing Skybridge Turntable)");
 
   // Also test Concept 02 (Pixelated Sky-Terrace) + Underground X-Ray right inside Isolated 3D!
@@ -111,7 +126,7 @@ async function main() {
   await page.waitForTimeout(700);
   await page.click('[data-testid="turntable-underground-btn"]');
   await page.waitForTimeout(700);
-  await page.screenshot({ path: path.join(OUT_DIR, "07-v02-pixelated-sky-terrace.png") });
+  await snap(page, "07-v02-pixelated-sky-terrace.png");
   console.log("   Captured 07-v02-pixelated-sky-terrace.png (with Underground B1-B3 X-Ray!)");
   await page.click('[data-testid="turntable-underground-btn"]');
 
@@ -122,7 +137,7 @@ async function main() {
   if (!/EST\. GDV/i.test(modalTxt) || !/2:1 SKY PLANE/i.test(modalTxt)) {
     throw new Error("Pro-Forma / 2D Section modal missing expected content");
   }
-  await page.screenshot({ path: path.join(OUT_DIR, "08-v02-proforma-section.png") });
+  await snap(page, "08-v02-proforma-section.png");
   console.log("   Captured 08-v02-proforma-section.png");
   // Close modal
   await page.locator('[data-testid="developer-brief-modal"] button').last().click();
@@ -155,7 +170,7 @@ async function main() {
     await page.keyboard.press("ArrowRight");
   }
   await page.waitForTimeout(1200);
-  await page.screenshot({ path: path.join(OUT_DIR, "03-v02-dusk-beautification.png") });
+  await snap(page, "03-v02-dusk-beautification.png");
   console.log("   Captured 03-v02-dusk-beautification.png");
 
   // Restore Tropical palette & afternoon sun
@@ -174,7 +189,7 @@ async function main() {
   if (!/10m|HIGH-RISE BLOCKED|8\.0 m/i.test(soiText)) {
     throw new Error("Expected 8m soi cliff text in left rail");
   }
-  await page.screenshot({ path: path.join(OUT_DIR, "04-v02-8m-soi-cliff.png") });
+  await snap(page, "04-v02-8m-soi-cliff.png");
   console.log("   Captured 04-v02-8m-soi-cliff.png");
 
   // Shot 5: Hide All Context Affordance on Parcel #38608
@@ -187,7 +202,7 @@ async function main() {
   if (!/SHOW CITY/i.test(hideBtnText)) {
     throw new Error("Expected HIDE CITY button to toggle to SHOW CITY, got: " + hideBtnText);
   }
-  await page.screenshot({ path: path.join(OUT_DIR, "05-v02-hide-context.png") });
+  await snap(page, "05-v02-hide-context.png");
   console.log("   Captured 05-v02-hide-context.png");
   // Restore city context
   await page.click('[data-testid="toggle-all-context-btn"]');
@@ -201,7 +216,7 @@ async function main() {
   if (!/2013-05-16/i.test(dataTabText) || !/EPSG:32647/i.test(dataTabText)) {
     throw new Error("Dataset dates table missing expected dates/UTM datum");
   }
-  await page.screenshot({ path: path.join(OUT_DIR, "06-v02-data-dates-coverage.png") });
+  await snap(page, "06-v02-data-dates-coverage.png");
   console.log("   Captured 06-v02-data-dates-coverage.png");
 
   // Step 7: Verify /review page loads ALL 6 newly captured v0.2 screenshots cleanly

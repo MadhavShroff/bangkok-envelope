@@ -90,6 +90,8 @@ export const ALLOWED_SCENE_LAYERS: Record<string, string> = {
   parcels: "bma-parcels-taopoon.geojson",
   buildings: "bma-buildings-2569.geojson",
   roads: "bma-roads.geojson",
+  roadCurbs: "bma-road-curbs-2568.geojson",
+  mobility: "tao-poon-mobility.geojson",
   elevated: "osm-elevated-infra.geojson",
   busStops: "osm-bus-stops.geojson",
   transit: "transit-stations.geojson",

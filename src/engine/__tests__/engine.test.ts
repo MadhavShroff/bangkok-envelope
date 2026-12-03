@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FAR_BONUSES,
@@ -283,5 +285,52 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
     expect(merged).not.toBeNull();
     expect(merged!.length).toBeGreaterThanOrEqual(4);
     expect(unionParcelsLngLat(a, farAway)).toBeNull();
+  });
+
+  it("verifies mathematically disjoint car lanes & pedestrian walkways (0 intersections, >=2.8m clearance)", () => {
+    const mobPath = path.join(process.cwd(), "server-data/tao-poon-mobility.geojson");
+    const mob = JSON.parse(fs.readFileSync(mobPath, "utf-8")) as {
+      meta: {
+        verifiedDisjointIntersections: number;
+        minCarToPedestrianClearanceM: number;
+        buildingCollisions: number;
+      };
+      features: Array<{
+        geometry: { type: string; coordinates: [number, number][] };
+        properties: { kind: string; z: number };
+      }>;
+    };
+
+    expect(mob.meta.verifiedDisjointIntersections).toBe(0);
+    expect(mob.meta.buildingCollisions).toBe(0);
+    expect(mob.meta.minCarToPedestrianClearanceM).toBeGreaterThanOrEqual(2.8);
+
+    // Independently re-verify in Anchored UTM 47N that NO ground car segment crosses ANY pedestrian segment!
+    const carSegs: Array<[Vec2, Vec2]> = [];
+    const pedSegs: Array<[Vec2, Vec2]> = [];
+    for (const f of mob.features) {
+      if (f.geometry.type !== "LineString") continue;
+      const pts = f.geometry.coordinates.map((c) => lngLatToUtm47N(c));
+      if (f.properties.kind === "car_lane" && (f.properties.z ?? 0) < 1) {
+        for (let i = 0; i < pts.length - 1; i++) carSegs.push([pts[i], pts[i + 1]]);
+      } else if (f.properties.kind === "pedestrian_walkway") {
+        for (let i = 0; i < pts.length - 1; i++) pedSegs.push([pts[i], pts[i + 1]]);
+      }
+    }
+    expect(carSegs.length).toBeGreaterThan(20);
+    expect(pedSegs.length).toBeGreaterThan(20);
+
+    const orient = (a: Vec2, b: Vec2, c: Vec2) =>
+      (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const crosses = (a: Vec2, b: Vec2, c: Vec2, d: Vec2) =>
+      orient(a, b, c) * orient(a, b, d) < -1e-4 && orient(c, d, a) * orient(c, d, b) < -1e-4;
+
+    let crossCount = 0;
+    for (const [pa, pb] of pedSegs) {
+      for (const [ca, cb] of carSegs) {
+        if (crosses(pa, pb, ca, cb)) crossCount++;
+      }
+    }
+    expect(crossCount).toBe(0);
   });
 });

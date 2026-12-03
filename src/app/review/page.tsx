@@ -77,6 +77,18 @@ const SHOTS = [
       "Alternating cantilevered sky-garden notches carved strictly inside the legal 3D envelope with instanced tropical terraces and concrete soffits (FAR 8.40, 27F, 91.2m).",
   },
   {
+    file: "09-v03-street-realism-closeup.png",
+    title: "04 // Street-Level Realism — Sculpted Cars (LHT), Hovering EVE Pedestrians & BMA Curbs",
+    caption:
+      "Close-up of sculpted sedans/taxis driving in Thailand Left-Hand Traffic on surveyed BMA 1:1000 asphalt carriageways while hovering EVE-style pedestrians glide along mathematically disjoint walkways (0 intersections, >=2.82m separation).",
+  },
+  {
+    file: "08-v02-proforma-section.png",
+    title: "05 // 4-Concept Developer Pro-Forma & 2D Architectural Section Cut (Above + Underground)",
+    caption:
+      "Side-by-side GDV/cost/EIA feasibility table with 1-click JSON/PDF brief export and live 2D section SVG showing the 63.4° 2:1 sky plane and B1-B3 soft-clay underground excavation.",
+  },
+  {
     file: "03-v02-dusk-beautification.png",
     title: "03 // Dusk Time-of-Day Lighting & Lit Windows (19:00 Bangkok)",
     caption:
