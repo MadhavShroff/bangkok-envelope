@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   BuildingType,
+  ConceptDesign,
   FarBonusConfig,
   LngLat,
   MaterialPalette,
@@ -17,13 +18,19 @@ import { IsolatedTurntable3D } from "@/components/IsolatedTurntable3D";
 import { LeftControlRail } from "@/components/LeftControlRail";
 import { RightConceptRail } from "@/components/RightConceptRail";
 import { CoverageMapView } from "@/components/CoverageMapView";
-import { PipelineBenchmarkView } from "@/components/PipelineBenchmarkView";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Pencil, RotateCw } from "lucide-react";
+import { Pencil } from "lucide-react";
 
-type TopTab = "studio" | "coverage" | "pipelines";
+type TopTab = "studio" | "coverage";
+
+const STRATEGY_ORDER = [
+  "max_yield",
+  "terraced_courtyard",
+  "twin_skybridge",
+  "sub_threshold",
+] as const;
 
 export function BangkokStudioApp() {
   const [plot, setPlot] = useState<PlotInput>(PRESET_PLOTS[0]);
@@ -32,29 +39,43 @@ export function BangkokStudioApp() {
   const [isDraggingVertex, setIsDraggingVertex] = useState<boolean>(false);
   const [topTab, setTopTab] = useState<TopTab>("studio");
 
-  // v0.2 Beautification, Turntable & Draft 4 Sensitivity State
+  // Beautification & Isolated 3D (with Turntable) state
   const [palette, setPalette] = useState<MaterialPalette>("tropical_modern");
   const [hourOfDay, setHourOfDay] = useState<number>(14.5);
   const [showFoliage, setShowFoliage] = useState<boolean>(true);
-  const [isTurntableMode, setIsTurntableMode] = useState<boolean>(false);
+  const [isIsolated3D, setIsIsolated3D] = useState<boolean>(false);
 
-  // Run exact Bangkok Zone พ.3-6 solver synchronously (0.5-3ms on all real parcels!)
+  // Cache last full 4-concept list so vertex-drag NEVER duplicates 01/Max-Yield slots
+  const lastFullConceptsRef = useRef<ConceptDesign[] | null>(null);
+
+  // Safety guard: always end drag mode on pointerup anywhere in window
+  useEffect(() => {
+    if (!isDraggingVertex) return;
+    const onUp = () => setIsDraggingVertex(false);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [isDraggingVertex]);
+
+  // Run exact Bangkok Zone พ.3-6 solver synchronously
   const result = useMemo(() => {
-    const strategyOrder = [
-      "max_yield",
-      "terraced_courtyard",
-      "sub_threshold",
-    ] as const;
-    if (isDraggingVertex) {
-      const only = strategyOrder[activeConceptIndex] ?? "max_yield";
+    if (isDraggingVertex && lastFullConceptsRef.current && lastFullConceptsRef.current.length === 4) {
+      const only = STRATEGY_ORDER[activeConceptIndex] ?? "max_yield";
       const fast = runFeasibilityHybridOpt(plot, { onlyStrategy: only });
-      const placeholder = fast.concepts[0];
+      const updated = lastFullConceptsRef.current.map((prev, idx) =>
+        idx === activeConceptIndex && fast.concepts[0] ? fast.concepts[0] : prev
+      );
       return {
         ...fast,
-        concepts: [placeholder, placeholder, placeholder],
+        concepts: updated,
       };
     }
-    return runFeasibilityHybridOpt(plot);
+    const full = runFeasibilityHybridOpt(plot);
+    lastFullConceptsRef.current = full.concepts;
+    return full;
   }, [plot, isDraggingVertex, activeConceptIndex]);
 
   const activeConcept =
@@ -62,6 +83,7 @@ export function BangkokStudioApp() {
 
   const handleSelectPreset = useCallback((preset: PlotInput) => {
     setIsDrawing(false);
+    setIsDraggingVertex(false);
     setPlot((prev) => ({ ...preset, draft4Preview: prev.draft4Preview }));
     setActiveConceptIndex(0);
   }, []);
@@ -138,10 +160,12 @@ export function BangkokStudioApp() {
   );
 
   const handleChangeBuildingType = useCallback((bt: BuildingType) => {
+    setIsDraggingVertex(false);
     setPlot((prev) => ({ ...prev, buildingType: bt }));
   }, []);
 
   const handleChangePrimaryRoadWidth = useCallback((widthM: number) => {
+    setIsDraggingVertex(false);
     setPlot((prev) => {
       if (prev.roadEdges.length === 0) {
         return {
@@ -165,6 +189,7 @@ export function BangkokStudioApp() {
   }, []);
 
   const handleToggleRoadEdge = useCallback((edgeIndex: number) => {
+    setIsDraggingVertex(false);
     setPlot((prev) => {
       const exists = prev.roadEdges.some((r) => r.edgeIndex === edgeIndex);
       if (exists) {
@@ -190,10 +215,12 @@ export function BangkokStudioApp() {
   }, []);
 
   const handleChangeAvgUnitSize = useCallback((sqm: number) => {
+    setIsDraggingVertex(false);
     setPlot((prev) => ({ ...prev, avgUnitSizeSqm: sqm }));
   }, []);
 
   const handleToggleRule = useCallback((key: keyof RuleToggles, val: boolean) => {
+    setIsDraggingVertex(false);
     setPlot((prev) => ({
       ...prev,
       ruleToggles: { ...prev.ruleToggles, [key]: val },
@@ -201,6 +228,7 @@ export function BangkokStudioApp() {
   }, []);
 
   const handleUpdateFarBonus = useCallback((patch: Partial<FarBonusConfig>) => {
+    setIsDraggingVertex(false);
     setPlot((prev) => ({
       ...prev,
       farBonuses: { ...prev.farBonuses, ...patch },
@@ -208,6 +236,7 @@ export function BangkokStudioApp() {
   }, []);
 
   const handleToggleDraft4 = useCallback(() => {
+    setIsDraggingVertex(false);
     setPlot((prev) => ({ ...prev, draft4Preview: !prev.draft4Preview }));
   }, []);
 
@@ -237,7 +266,6 @@ export function BangkokStudioApp() {
           <TabsList>
             <TabsTrigger value="studio">3D STUDIO</TabsTrigger>
             <TabsTrigger value="coverage">DATA & DATES</TabsTrigger>
-            <TabsTrigger value="pipelines">PIPELINES</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -255,27 +283,15 @@ export function BangkokStudioApp() {
           >
             {result.timings.totalMs.toFixed(1)} MS · EPSG:32647
           </Badge>
-          {topTab === "studio" && (
-            <>
-              <Button
-                size="sm"
-                variant={isTurntableMode ? "accent" : "outline"}
-                onClick={() => setIsTurntableMode((v) => !v)}
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                {isTurntableMode ? "CITY MAP" : "TURNTABLE"}
-              </Button>
-              {!isTurntableMode && (
-                <Button
-                  size="sm"
-                  variant={isDrawing ? "accent" : "default"}
-                  onClick={() => setIsDrawing((v) => !v)}
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  {isDrawing ? "DRAWING" : "DRAW PLOT"}
-                </Button>
-              )}
-            </>
+          {topTab === "studio" && !isIsolated3D && (
+            <Button
+              size="sm"
+              variant={isDrawing ? "accent" : "default"}
+              onClick={() => setIsDrawing((v) => !v)}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              {isDrawing ? "DRAWING" : "DRAW PLOT"}
+            </Button>
           )}
         </div>
       </header>
@@ -305,7 +321,7 @@ export function BangkokStudioApp() {
               onToggleFoliage={() => setShowFoliage((v) => !v)}
             />
 
-            {isTurntableMode ? (
+            {isIsolated3D ? (
               <IsolatedTurntable3D
                 result={result}
                 activeConcept={activeConcept}
@@ -316,7 +332,7 @@ export function BangkokStudioApp() {
                 onChangePalette={setPalette}
                 onChangeHour={setHourOfDay}
                 onToggleFoliage={() => setShowFoliage((v) => !v)}
-                onExitTurntable={() => setIsTurntableMode(false)}
+                onExitTurntable={() => setIsIsolated3D(false)}
               />
             ) : (
               <BangkokViewport3D
@@ -331,7 +347,7 @@ export function BangkokStudioApp() {
                 isDrawing={isDrawing}
                 onToggleDrawing={setIsDrawing}
                 onToggleDraft4={handleToggleDraft4}
-                onEnterTurntable={() => setIsTurntableMode(true)}
+                onEnterTurntable={() => setIsIsolated3D(true)}
                 onSelectOfficialParcel={handleSelectOfficialParcel}
                 onUpdatePolygon={handleUpdatePolygon}
               />
@@ -340,7 +356,10 @@ export function BangkokStudioApp() {
             <RightConceptRail
               result={result}
               activeConceptIndex={activeConceptIndex}
-              onSelectConcept={setActiveConceptIndex}
+              onSelectConcept={(idx) => {
+                setIsDraggingVertex(false);
+                setActiveConceptIndex(idx);
+              }}
             />
           </div>
         )}
@@ -348,12 +367,6 @@ export function BangkokStudioApp() {
         {topTab === "coverage" && (
           <div className="flex-1 min-h-0 overflow-hidden">
             <CoverageMapView />
-          </div>
-        )}
-
-        {topTab === "pipelines" && (
-          <div className="flex-1 min-h-0 overflow-hidden">
-            <PipelineBenchmarkView />
           </div>
         )}
       </main>

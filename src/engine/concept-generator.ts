@@ -16,8 +16,10 @@ import {
 } from "./geo";
 import {
   clipByEdgeHalfPlane,
+  computeOrientedBounds,
   offsetPolygons,
   shrinkPolygonsToTargetArea,
+  subtractOrientedRect,
 } from "./polygon-ops";
 import {
   buildComplianceChecklist,
@@ -257,6 +259,7 @@ function synthesizeConcept(params: {
   terraceStepEveryNFloors: number;
   terraceStepInsetM: number;
   permeableShareOfOpenSpace: number;
+  massingStyle?: "podium_tower" | "pixel_sky_terrace" | "twin_skybridge" | "courtyard_atrium";
 }): ConceptDesign {
   const {
     strategy,
@@ -275,6 +278,7 @@ function synthesizeConcept(params: {
     terraceStepEveryNFloors,
     terraceStepInsetM,
     permeableShareOfOpenSpace,
+    massingStyle = "podium_tower",
   } = params;
 
   const principalAngleRad = principalOrientationRad(
@@ -483,9 +487,152 @@ function synthesizeConcept(params: {
       const minPlate = wantHighRise ? 130 : 55;
       if (sliced.areaSqm < minPlate) break;
 
-      // Check FAR / GFA cap — trim top floor cleanly if remaining budget is viable
+      // Check FAR / GFA cap — first apply creative architectural massing sculpture strictly inside legal envelope!
       let floorPolys = sliced.polys;
       let floorArea = sliced.areaSqm;
+      let forceAmenityProgram = false;
+
+      const isTowerZone = wantHighRise ? floorIdx > targetParkingFloors : floorIdx >= 1;
+      const towerIdx = wantHighRise ? Math.max(0, floorIdx - targetParkingFloors - 1) : floorIdx;
+
+      if (massingStyle === "pixel_sky_terrace" && isTowerZone && floorPolys.length > 0) {
+        // MahaNakhon / Ashton Silom inspired shifting cantilevered corner sky-gardens!
+        const obb = computeOrientedBounds(floorPolys, principalAngleRad);
+        if (obb.spanU > 11 && obb.spanV > 11) {
+          const blockIdx = Math.floor(towerIdx / (wantHighRise ? 3 : 2));
+          const quad = blockIdx % 4;
+          const signU = quad === 0 || quad === 2 ? 1 : -1;
+          const signV = quad === 0 || quad === 3 ? 1 : -1;
+          const cutW = obb.spanU * 0.44;
+          const cutD = obb.spanV * 0.46;
+          const cu = (obb.minU + obb.maxU) * 0.5 + signU * (obb.spanU * 0.5 - cutW * 0.42);
+          const cv = (obb.minV + obb.maxV) * 0.5 + signV * (obb.spanV * 0.5 - cutD * 0.42);
+          const cosA = Math.cos(principalAngleRad);
+          const sinA = Math.sin(principalAngleRad);
+          const cutCenter: Vec2 = [cu * cosA - cv * sinA, cu * sinA + cv * cosA];
+          let carved = subtractOrientedRect(floorPolys, cutCenter, principalAngleRad, cutW, cutD);
+
+          // Add a secondary opposite-corner relief notch on every 3rd sky-garden block
+          if (blockIdx % 3 === 1 && obb.spanU > 15 && obb.spanV > 15) {
+            const cutW2 = obb.spanU * 0.28;
+            const cutD2 = obb.spanV * 0.30;
+            const cu2 = (obb.minU + obb.maxU) * 0.5 - signU * (obb.spanU * 0.5 - cutW2 * 0.4);
+            const cv2 = (obb.minV + obb.maxV) * 0.5 - signV * (obb.spanV * 0.5 - cutD2 * 0.4);
+            const cutCenter2: Vec2 = [cu2 * cosA - cv2 * sinA, cu2 * sinA + cv2 * cosA];
+            const carved2 = subtractOrientedRect(carved, cutCenter2, principalAngleRad, cutW2, cutD2);
+            if (polygonsArea(carved2) >= minPlate) carved = carved2;
+          }
+
+          const carvedArea = polygonsArea(carved);
+          if (carvedArea >= minPlate) {
+            floorPolys = carved;
+            floorArea = carvedArea;
+            if (towerIdx > 0 && towerIdx % (wantHighRise ? 6 : 4) === 0) {
+              forceAmenityProgram = true;
+            }
+          }
+        }
+      } else if (massingStyle === "twin_skybridge" && isTowerZone && floorPolys.length > 0) {
+        // The Met / Park Origin inspired Twin-Wing Pavilions separated by a central breeze canyon + Elevated Skybridge!
+        const obb = computeOrientedBounds(floorPolys, principalAngleRad);
+        const splitAlongU = obb.spanU >= obb.spanV;
+        const longSpan = splitAlongU ? obb.spanU : obb.spanV;
+        const shortSpan = splitAlongU ? obb.spanV : obb.spanU;
+        const cosA = Math.cos(principalAngleRad);
+        const sinA = Math.sin(principalAngleRad);
+        const midU = (obb.minU + obb.maxU) * 0.5;
+        const midV = (obb.minV + obb.maxV) * 0.5;
+
+        // Place dramatic glazed skybridge at ~58% tower height (2 floors thick) & crown skywalk!
+        const estTowerFloors = wantHighRise ? 14 : 6;
+        const bridgeFloorA = Math.max(2, Math.round(estTowerFloors * 0.55));
+        const isSkybridgeLevel =
+          towerIdx === bridgeFloorA ||
+          (wantHighRise && towerIdx === bridgeFloorA + 1);
+
+        if (longSpan >= 19.5) {
+          const gapW = Math.min(11.0, Math.max(4.8, longSpan * 0.25));
+          if (isSkybridgeLevel) {
+            // Leave a dramatic central glazed bridge connecting both wings (cut front & back voids, keep center bridge!)
+            const sideVoid = shortSpan * 0.34;
+            const offset = shortSpan * 0.5 - sideVoid * 0.45;
+            const vA: Vec2 = splitAlongU
+              ? [midU * cosA - (midV + offset) * sinA, midU * sinA + (midV + offset) * cosA]
+              : [(midU + offset) * cosA - midV * sinA, (midU + offset) * sinA + midV * cosA];
+            const vB: Vec2 = splitAlongU
+              ? [midU * cosA - (midV - offset) * sinA, midU * sinA + (midV - offset) * cosA]
+              : [(midU - offset) * cosA - midV * sinA, (midU - offset) * sinA + midV * cosA];
+            let bridged = subtractOrientedRect(
+              floorPolys,
+              vA,
+              principalAngleRad,
+              splitAlongU ? gapW : sideVoid,
+              splitAlongU ? sideVoid : gapW
+            );
+            bridged = subtractOrientedRect(
+              bridged,
+              vB,
+              principalAngleRad,
+              splitAlongU ? gapW : sideVoid,
+              splitAlongU ? sideVoid : gapW
+            );
+            if (polygonsArea(bridged) >= minPlate) {
+              floorPolys = bridged;
+              floorArea = polygonsArea(bridged);
+              forceAmenityProgram = true;
+            }
+          } else {
+            // Carve full open-air breeze canyon splitting into TWO distinct slender wings!
+            const split = subtractOrientedRect(
+              floorPolys,
+              obb.centerWorld,
+              principalAngleRad,
+              splitAlongU ? gapW : shortSpan + 6,
+              splitAlongU ? shortSpan + 6 : gapW
+            );
+            const splitArea = polygonsArea(split);
+            if (splitArea >= minPlate * 0.85) {
+              floorPolys = split;
+              floorArea = splitArea;
+            }
+          }
+        } else if (shortSpan >= 10) {
+          // Compact lot fallback: dramatic mid-tower double-height sky-veranda cutout + shifted wing!
+          const shiftSign = towerIdx >= bridgeFloorA ? 1 : -1;
+          const notchW = obb.spanU * 0.38;
+          const notchD = obb.spanV * 0.55;
+          const cu = midU + shiftSign * (obb.spanU * 0.5 - notchW * 0.38);
+          const cutCenter: Vec2 = [cu * cosA - midV * sinA, cu * sinA + midV * cosA];
+          const carved = subtractOrientedRect(floorPolys, cutCenter, principalAngleRad, notchW, notchD);
+          if (polygonsArea(carved) >= minPlate) {
+            floorPolys = carved;
+            floorArea = polygonsArea(carved);
+            if (isSkybridgeLevel) forceAmenityProgram = true;
+          }
+        }
+      } else if (massingStyle === "courtyard_atrium" && floorPolys.length > 0) {
+        // Carved U-Shaped Tropical Garden Courtyard Atrium (opening toward sun/arrival!)
+        const obb = computeOrientedBounds(floorPolys, principalAngleRad);
+        if (obb.spanU > 12 && obb.spanV > 12) {
+          const cosA = Math.cos(principalAngleRad);
+          const sinA = Math.sin(principalAngleRad);
+          const midU = (obb.minU + obb.maxU) * 0.5;
+          const midV = (obb.minV + obb.maxV) * 0.5;
+          // Carve open U-courtyard along the shorter face so two landscaped wings embrace a central garden court!
+          const widen = floorIdx >= 4 ? 1.15 : 1.0;
+          const courtW = obb.spanU * 0.44 * widen;
+          const courtD = obb.spanV * 0.56 * widen;
+          const cv = midV - obb.spanV * 0.5 + courtD * 0.42;
+          const courtCenter: Vec2 = [midU * cosA - cv * sinA, midU * sinA + cv * cosA];
+          const carved = subtractOrientedRect(floorPolys, courtCenter, principalAngleRad, courtW, courtD);
+          const carvedArea = polygonsArea(carved);
+          if (carvedArea >= minPlate * 0.85) {
+            floorPolys = carved;
+            floorArea = carvedArea;
+          }
+        }
+      }
+
       const remainingGfa = gfaCeiling - cumGfa;
 
       if (remainingGfa < minPlate) break;
@@ -499,7 +646,7 @@ function synthesizeConcept(params: {
         ? "retail_lobby"
         : isParkingPodium
           ? "parking_podium"
-          : isAmenityDeck
+          : isAmenityDeck || forceAmenityProgram
             ? "amenity_deck"
             : input.buildingType === "condo"
               ? "residential"
@@ -734,7 +881,7 @@ export function generateResponsiveConcepts(
 
   const out: ConceptDesign[] = [];
 
-  // Concept A: Max-Yield Podium + Tower (or Full-Width Low-Rise when road-capped)
+  // Concept 01: Max-Yield Podium + Crowned Tower (or Full-Width Low-Rise when road-capped)
   if (!onlyStrategy || onlyStrategy === "max_yield") {
     out.push(
       synthesizeConcept({
@@ -758,46 +905,74 @@ export function generateResponsiveConcepts(
         terraceStepEveryNFloors: 0,
         terraceStepInsetM: 0,
         permeableShareOfOpenSpace: 0.56,
+        massingStyle: "podium_tower",
       })
     );
   }
 
-  // Concept B: Stepped Green / Terraced Courtyard (biophilic lower coverage, stepped massing)
+  // Concept 02: Pixelated Sky-Terrace Tower (MahaNakhon / Ashton Silom shifting cantilevered sky-gardens!)
   if (!onlyStrategy || onlyStrategy === "terraced_courtyard") {
     out.push(
       synthesizeConcept({
         strategy: "terraced_courtyard",
         name: isHighRiseCapable
-          ? "02 / STEPPED TERRACE TOWER"
-          : "02 / BIOPHILIC COURTYARD",
+          ? "02 / PIXELATED SKY-TERRACE"
+          : "02 / STEPPED SKY-GARDEN",
         tagline:
-          "Lower coverage, generous permeable garden & stepped sky terraces hugging the 2:1 plane",
+          "Shifting cantilevered corner sky-gardens carving biophilic green terraces into the tower mass",
         input,
         plotLocalCCW,
         rules,
         envelope,
         cache,
         baseBreakpoint: bp,
-        coverageFactor: 0.78,
-        towerSlimInsetM: isHighRiseCapable ? 3.2 : 0.8,
-        terraceStepEveryNFloors: isHighRiseCapable ? 5 : 2,
-        terraceStepInsetM: isHighRiseCapable ? 1.15 : 0.75,
+        coverageFactor: 0.88,
+        towerSlimInsetM: isHighRiseCapable ? 1.6 : 0.4,
+        terraceStepEveryNFloors: isHighRiseCapable ? 7 : 3,
+        terraceStepInsetM: isHighRiseCapable ? 0.65 : 0.45,
         permeableShareOfOpenSpace: 0.72,
+        massingStyle: "pixel_sky_terrace",
       })
     );
   }
 
-  // Concept C: Legal-Cliff Optimizer (avoids MR 33 >=23m OR avoids NEQA EIA <80 units / <4,000 m²)
+  // Concept 03: Twin-Wing Skybridge (The Met / Park Origin cross-ventilated twin pavilions + skybridge!)
+  if (!onlyStrategy || onlyStrategy === "twin_skybridge") {
+    out.push(
+      synthesizeConcept({
+        strategy: "twin_skybridge",
+        name: isHighRiseCapable
+          ? "03 / TWIN-WING SKYBRIDGE"
+          : "03 / SPLIT PAVILION BRIDGE",
+        tagline:
+          "Dual cross-ventilated wings separated by a central tropical canyon and linked by an elevated skybridge",
+        input,
+        plotLocalCCW,
+        rules,
+        envelope,
+        cache,
+        baseBreakpoint: bp,
+        coverageFactor: 0.94,
+        towerSlimInsetM: isHighRiseCapable ? 1.2 : 0.2,
+        terraceStepEveryNFloors: 0,
+        terraceStepInsetM: 0,
+        permeableShareOfOpenSpace: 0.68,
+        massingStyle: "twin_skybridge",
+      })
+    );
+  }
+
+  // Concept 04: Carved Courtyard Atrium (Sub-23m / Zero-EIA Tropical Resort Pavilion!)
   if (!onlyStrategy || onlyStrategy === "sub_threshold") {
     out.push(
       synthesizeConcept({
         strategy: "sub_threshold",
         name: isHighRiseCapable
-          ? "03 / SUB-23M LOW-RISE"
-          : "03 / ZERO-EIA BOUTIQUE",
+          ? "04 / COURTYARD ATRIUM (<23M)"
+          : "04 / ZERO-EIA COURTYARD",
         tagline: isHighRiseCapable
-          ? "Stays <22.9m & <10,000 m² to drop 6m fire perimeter to 2m–3m setbacks"
-          : "Stays <80 units & <4,000 m² to bypass 6–12 month EIA review",
+          ? "Carved U-shaped tropical garden courtyard staying <22.9m to drop 6m fire loop to 2m–3m"
+          : "Carved landscaped garden atrium staying <80 units & <4,000 m² to bypass 6–12 month EIA",
         input,
         plotLocalCCW,
         rules,
@@ -806,11 +981,12 @@ export function generateResponsiveConcepts(
         baseBreakpoint: bp,
         forceLowRiseSubThreshold: true,
         forceNoEiaCap: !isHighRiseCapable,
-        coverageFactor: 0.94,
+        coverageFactor: 0.96,
         towerSlimInsetM: 0,
         terraceStepEveryNFloors: 4,
-        terraceStepInsetM: 0.6,
-        permeableShareOfOpenSpace: 0.62,
+        terraceStepInsetM: 0.5,
+        permeableShareOfOpenSpace: 0.74,
+        massingStyle: "courtyard_atrium",
       })
     );
   }

@@ -225,7 +225,9 @@ export function IsolatedTurntable3D({
     // Center building centroid cleanly at (0, 0) on the studio plinth!
     const box = new THREE.Box3().setFromObject(built.group);
     const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
     box.getCenter(center);
+    box.getSize(size);
     built.group.position.set(-center.x, -center.y, 0);
 
     rootGroup.add(built.group);
@@ -237,9 +239,10 @@ export function IsolatedTurntable3D({
 
     if (controls && cameraRef.current) {
       const targetZ = Math.max(8, activeConcept.topHeightM * 0.44);
-      const dist = Math.max(105, activeConcept.topHeightM * 2.05);
+      const maxDim = Math.max(activeConcept.topHeightM, size.x * 0.9, size.y * 0.9);
+      const dist = Math.max(105, maxDim * 1.95);
       controls.target.set(0, 0, targetZ);
-      cameraRef.current.position.set(dist * 0.68, -dist * 0.82, targetZ + dist * 0.42);
+      cameraRef.current.position.set(dist * 0.68, -dist * 0.82, targetZ + dist * 0.44);
       controls.update();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

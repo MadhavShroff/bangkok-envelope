@@ -66,9 +66,15 @@ const SHOTS = [
   },
   {
     file: "02-v02-turntable-3d.png",
-    title: "02 // Isolated 3D Concept Turntable Mode (360° Orbit + Section Cut)",
+    title: "02 // Twin-Wing Skybridge in Isolated 3D Turntable (360° Orbit + Section Cut)",
     caption:
-      "Standalone WebGL studio turntable centered on a concrete plinth with damped 360° OrbitControls, GPU procedural facade shader, instanced foliage, infinity pool, sun slider, and real-time horizontal section cut.",
+      "Dual cross-ventilated wings separated by a central tropical breeze canyon and linked by an elevated glazed skybridge, shown inside Isolated 3D Turntable mode.",
+  },
+  {
+    file: "07-v02-pixelated-sky-terrace.png",
+    title: "03 // Pixelated Sky-Terrace Tower (MahaNakhon-Inspired Shifting Sky-Gardens)",
+    caption:
+      "Alternating cantilevered sky-garden notches carved strictly inside the legal 3D envelope with instanced tropical terraces and concrete soffits (FAR 8.40, 27F, 91.2m).",
   },
   {
     file: "03-v02-dusk-beautification.png",

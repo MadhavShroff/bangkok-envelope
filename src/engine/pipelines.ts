@@ -65,7 +65,7 @@ export function prepareLocalPlot(input: PlotInput) {
  */
 export function runFeasibilityHybridOpt(
   input: PlotInput,
-  options: { onlyStrategy?: "max_yield" | "terraced_courtyard" | "sub_threshold" } = {}
+  options: { onlyStrategy?: "max_yield" | "terraced_courtyard" | "twin_skybridge" | "sub_threshold" } = {}
 ): FeasibilityResult {
   const t0 = performance.now();
   const { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput } =

@@ -7,7 +7,7 @@ import type {
   MaterialPalette,
   Vec2,
 } from "./types";
-import { pointInPolygon, signedDistToPolygon } from "./geo";
+import { pointInPolygon, poleOfInaccessibility, signedDistToPolygon } from "./geo";
 
 const earcutCache = new WeakMap<Vec2[], number[]>();
 
@@ -282,7 +282,8 @@ function pushPrismRun(
   floorH: number,
   bayW: number,
   progCode: number,
-  includeTop: boolean
+  includeTop: boolean,
+  includeBottom = false
 ) {
   const n = ringCCW.length;
   if (n < 3 || zTop <= zBottom + 0.02) return;
@@ -337,6 +338,25 @@ function pushPrismRun(
       );
       b.normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1);
       b.uvs.push(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]);
+      for (let k = 0; k < 3; k++) {
+        b.metas.push(floorH, bayW, progCode, 1);
+      }
+    }
+  }
+
+  if (includeBottom) {
+    const tris = triangulateRing(ringCCW);
+    for (let i = 0; i < tris.length; i += 3) {
+      const p0 = ringCCW[tris[i]];
+      const p1 = ringCCW[tris[i + 1]];
+      const p2 = ringCCW[tris[i + 2]];
+      b.positions.push(
+        p0[0], p0[1], zBottom,
+        p2[0], p2[1], zBottom,
+        p1[0], p1[1], zBottom
+      );
+      b.normals.push(0, 0, -1, 0, 0, -1, 0, 0, -1);
+      b.uvs.push(p0[0], p0[1], p2[0], p2[1], p1[0], p1[1]);
       for (let k = 0; k < 3; k++) {
         b.metas.push(floorH, bayW, progCode, 1);
       }
@@ -505,7 +525,21 @@ export function buildConceptThreeGroup(
 
   if (options.showBuilding && concept.floors.length > 0) {
     const facadeBucket = createFacadeBucket();
-    const bayW = options.designIndex === 1 ? 3.0 : 3.8;
+    const bayW =
+      concept.id === "terraced_courtyard"
+        ? 2.8
+        : concept.id === "twin_skybridge"
+          ? 3.2
+          : concept.id === "sub_threshold"
+            ? 4.2
+            : 3.8;
+
+    const pointInAny = (pt: Vec2, polys: Vec2[][]): boolean => {
+      for (const r of polys) {
+        if (pointInPolygon(pt, r)) return true;
+      }
+      return false;
+    };
 
     // Coalesce consecutive identical floor rings + programs into single vertical prism runs!
     interface Run {
@@ -515,6 +549,7 @@ export function buildConceptThreeGroup(
       floorH: number;
       prog: number;
       hasTerraceTop: boolean;
+      needsBottomSoffit: boolean;
     }
     const runs: Run[] = [];
 
@@ -522,32 +557,42 @@ export function buildConceptThreeGroup(
       const fl = concept.floors[fi];
       const prog = programToCode(fl.program);
       const isLast = fi === concept.floors.length - 1;
+      const prevFl = fi > 0 ? concept.floors[fi - 1] : null;
       const nextFl = isLast ? null : concept.floors[fi + 1];
-      const stepsIn = nextFl ? fl.areaSqm - nextFl.areaSqm > 22 : false;
+      const geomChangesAbove = !nextFl || fl.polygons !== nextFl.polygons;
+      const geomChangesBelow = Boolean(prevFl && fl.polygons !== prevFl.polygons);
+      const stepsIn = nextFl ? fl.areaSqm - nextFl.areaSqm > 18 || geomChangesAbove : false;
 
       if (fl.program === "amenity_deck" || (stepsIn && !poolDeckFloor && fi >= 1)) {
         poolDeckFloor = fl;
       }
 
-      // Sample shrub planter positions along stepped terrace ledges
+      // Sample shrub planter positions strictly on exposed open-to-sky terrace ledges & carved sky-gardens!
       if (showFoliage && (stepsIn || isLast) && fl.polygons.length > 0) {
-        const ring = fl.polygons[0];
-        for (let ei = 0; ei < ring.length; ei++) {
-          const a = ring[ei];
-          const b = ring[(ei + 1) % ring.length];
-          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (len < 3.0) continue;
-          const nx = -(b[1] - a[1]) / len; // inward normal
-          const ny = (b[0] - a[0]) / len;
-          const steps = Math.min(6, Math.max(1, Math.floor(len / 4.5)));
-          for (let s = 1; s <= steps; s++) {
-            const t = s / (steps + 1);
-            terraceShrubSpots.push({
-              x: a[0] + (b[0] - a[0]) * t + nx * 1.1,
-              y: a[1] + (b[1] - a[1]) * t + ny * 1.1,
-              z: fl.topElevationM + 0.15,
-              scale: isLast ? 0.95 : 1.15,
-            });
+        for (const ring of fl.polygons) {
+          for (let ei = 0; ei < ring.length; ei++) {
+            const a = ring[ei];
+            const b = ring[(ei + 1) % ring.length];
+            const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            if (len < 2.8) continue;
+            const nx = -(b[1] - a[1]) / len; // inward normal
+            const ny = (b[0] - a[0]) / len;
+            const steps = Math.min(6, Math.max(1, Math.floor(len / 4.2)));
+            for (let s = 1; s <= steps; s++) {
+              const t = s / (steps + 1);
+              const sx = a[0] + (b[0] - a[0]) * t + nx * 1.1;
+              const sy = a[1] + (b[1] - a[1]) * t + ny * 1.1;
+              if (!pointInPolygon([sx, sy], ring)) continue;
+              if (nextFl && pointInAny([sx, sy], nextFl.polygons)) continue;
+              if (terraceShrubSpots.length < 140) {
+                terraceShrubSpots.push({
+                  x: sx,
+                  y: sy,
+                  z: fl.topElevationM + 0.15,
+                  scale: isLast ? 0.95 : 1.18,
+                });
+              }
+            }
           }
         }
       }
@@ -561,7 +606,7 @@ export function buildConceptThreeGroup(
         prevRun.polys === fl.polygons
       ) {
         prevRun.z1 = fl.topElevationM;
-        prevRun.hasTerraceTop = stepsIn || isLast;
+        prevRun.hasTerraceTop = geomChangesAbove || isLast;
       } else {
         runs.push({
           polys: fl.polygons,
@@ -569,7 +614,8 @@ export function buildConceptThreeGroup(
           z1: fl.topElevationM,
           floorH: fl.floorHeightM,
           prog,
-          hasTerraceTop: stepsIn || isLast,
+          hasTerraceTop: geomChangesAbove || isLast,
+          needsBottomSoffit: geomChangesBelow,
         });
       }
     }
@@ -584,36 +630,42 @@ export function buildConceptThreeGroup(
           run.floorH,
           bayW,
           run.prog,
-          run.hasTerraceTop
+          run.hasTerraceTop,
+          run.needsBottomSoffit
         );
       }
     }
 
-    // Sculpted Rooftop Core + Parapet Crown at Pole of Inaccessibility
-    if (concept.roofDeckHeightM > 0) {
-      const [cx, cy] = concept.coreCenter;
-      const crownR = Math.min(4.4, Math.max(2.0, Math.sqrt(concept.footprintSqm) * 0.11));
+    // Sculpted Rooftop Core + Parapet Crown strictly INSIDE every top wing (twin-wing safe!)
+    const topFloor = concept.floors[concept.floors.length - 1];
+    if (concept.roofDeckHeightM > 0 && topFloor && topFloor.polygons.length > 0) {
       const cosA = Math.cos(concept.principalAngleRad);
       const sinA = Math.sin(concept.principalAngleRad);
-      const corners: Vec2[] = [
-        [-crownR, -crownR * 0.72],
-        [crownR, -crownR * 0.72],
-        [crownR, crownR * 0.72],
-        [-crownR, crownR * 0.72],
-      ].map(([lx, ly]) => [
-        cx + lx * cosA - ly * sinA,
-        cy + lx * sinA + ly * cosA,
-      ]);
-      pushPrismRun(
-        facadeBucket,
-        corners,
-        concept.roofDeckHeightM,
-        concept.roofDeckHeightM + 2.4,
-        2.4,
-        2.4,
-        1, // slatted architectural MEP crown
-        true
-      );
+      for (const wing of topFloor.polygons) {
+        const pole = poleOfInaccessibility(wing, 0.35);
+        if (pole.radius < 2.2) continue;
+        const crownR = Math.min(4.2, Math.max(1.8, pole.radius * 0.42));
+        const corners: Vec2[] = [
+          [-crownR, -crownR * 0.72],
+          [crownR, -crownR * 0.72],
+          [crownR, crownR * 0.72],
+          [-crownR, crownR * 0.72],
+        ].map(([lx, ly]) => [
+          pole.center[0] + lx * cosA - ly * sinA,
+          pole.center[1] + lx * sinA + ly * cosA,
+        ]);
+        pushPrismRun(
+          facadeBucket,
+          corners,
+          concept.roofDeckHeightM,
+          concept.roofDeckHeightM + 2.4,
+          2.4,
+          2.4,
+          1, // slatted architectural MEP crown
+          true,
+          false
+        );
+      }
     }
 
     const fGeo = new THREE.BufferGeometry();

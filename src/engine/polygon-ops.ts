@@ -293,6 +293,84 @@ export function clipByEdgeHalfPlane(
 }
 
 /**
+ * Subtracts an oriented rectangle (centered at `center`, rotated by `angleRad`, size `widthM x depthM`)
+ * from `polys` using Clipper2 Difference. Always returns a strict subset of `polys` (100% setback/2:1 safe!).
+ */
+export function subtractOrientedRect(
+  polys: Vec2[][],
+  center: Vec2,
+  angleRad: number,
+  widthM: number,
+  depthM: number
+): Vec2[][] {
+  if (polys.length === 0 || widthM <= 0.2 || depthM <= 0.2) return polys;
+  const hw = widthM * 0.5;
+  const hd = depthM * 0.5;
+  const c = Math.cos(angleRad);
+  const s = Math.sin(angleRad);
+  const corners: Vec2[] = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ].map(([lx, ly]) => [center[0] + lx * c - ly * s, center[1] + lx * s + ly * c]);
+
+  const diff = Clipper.Difference(
+    toPaths64(polys),
+    toPaths64([corners]),
+    FillRule.NonZero
+  );
+  return fromPaths64(diff);
+}
+
+/**
+ * Computes the oriented bounding box (OBB) of `polys` along `angleRad`.
+ */
+export function computeOrientedBounds(
+  polys: Vec2[][],
+  angleRad: number
+): {
+  minU: number;
+  maxU: number;
+  minV: number;
+  maxV: number;
+  spanU: number;
+  spanV: number;
+  centerWorld: Vec2;
+} {
+  const c = Math.cos(angleRad);
+  const s = Math.sin(angleRad);
+  let minU = Infinity,
+    maxU = -Infinity,
+    minV = Infinity,
+    maxV = -Infinity;
+  for (const ring of polys) {
+    for (const [x, y] of ring) {
+      const u = x * c + y * s;
+      const v = -x * s + y * c;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+  }
+  if (!Number.isFinite(minU)) {
+    return { minU: 0, maxU: 0, minV: 0, maxV: 0, spanU: 0, spanV: 0, centerWorld: [0, 0] };
+  }
+  const midU = (minU + maxU) * 0.5;
+  const midV = (minV + maxV) * 0.5;
+  return {
+    minU,
+    maxU,
+    minV,
+    maxV,
+    spanU: maxU - minU,
+    spanV: maxV - minV,
+    centerWorld: [midU * c - midV * s, midU * s + midV * c],
+  };
+}
+
+/**
  * Non-snowballing target-area shrinker: offsets cleanly to hit <= targetAreaSqm
  * in 3-5 perimeter-guided Secant iterations with strict upper-bound compliance invariant.
  */

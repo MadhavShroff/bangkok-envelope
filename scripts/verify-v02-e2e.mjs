@@ -55,36 +55,70 @@ async function main() {
   const hasRealRing = /0-200M REAL RING:\s*[1-9]\d*\s*BLDGS/i.test(hudText);
   const hasChanote = /BMA PARCEL #38608/i.test(hudText);
   const hasDatasetDates = /07 \/\/ DATASET DATES/i.test(hudText);
-  console.log("   Checks:", { hasRealRing, hasChanote, hasDatasetDates });
-  if (!hasRealRing || !hasChanote || !hasDatasetDates) {
-    throw new Error("Hero studio checks failed: " + JSON.stringify({ hasRealRing, hasChanote, hasDatasetDates }));
+  const hasPipelinesTab = /PIPELINES/i.test(await page.locator("header").innerText());
+  const hasHeaderTurntable = /TURNTABLE/i.test(await page.locator("header").innerText());
+  const rightAside = page.locator("aside").nth(1);
+  const conceptBtns = await rightAside.locator("section").first().locator("button").allInnerTexts();
+  console.log("   Checks:", {
+    hasRealRing,
+    hasChanote,
+    hasDatasetDates,
+    hasPipelinesTab,
+    hasHeaderTurntable,
+    conceptCount: conceptBtns.length,
+    conceptHeaders: conceptBtns.map((t) => t.split("\n")[0]),
+  });
+  if (
+    !hasRealRing ||
+    !hasChanote ||
+    !hasDatasetDates ||
+    hasPipelinesTab ||
+    hasHeaderTurntable ||
+    conceptBtns.length !== 4 ||
+    !conceptBtns[0].includes("01 /") ||
+    !conceptBtns[1].includes("02 /") ||
+    !conceptBtns[2].includes("03 /") ||
+    !conceptBtns[3].includes("04 /")
+  ) {
+    throw new Error("Hero studio checks failed!");
   }
 
   // Shot 1: Hero Tao Poon พ.3-6 with real neighbors, flyovers, foliage, pool
   await page.screenshot({ path: path.join(OUT_DIR, "01-v02-taopoon-p36-hero.png") });
   console.log("   Captured 01-v02-taopoon-p36-hero.png");
 
-  // Shot 2: Isolated 3D Concept Turntable Mode (360° Orbit)
-  console.log("2. Testing Isolated 3D Concept Turntable...");
+  // Shot 2: Switch to Superblock #1601 -> Concept 03 (Twin-Wing Skybridge) -> Isolated 3D Turntable!
+  console.log("2. Testing Creative Twin-Wing Skybridge in Isolated 3D Turntable...");
+  await page.locator("aside").first().getByRole("button", { name: /Bang Sue Superblock #1601/i }).click();
+  await page.waitForTimeout(1600);
+  await rightAside.getByRole("button", { name: /03 \/ TWIN-WING SKYBRIDGE/i }).click();
+  await page.waitForTimeout(700);
   await page.click('[data-testid="enter-turntable-btn"]');
   await page.waitForSelector('[data-testid="isolated-turntable-3d"]', { timeout: 15000 });
   await page.waitForTimeout(1600);
   // Drag mouse to exercise OrbitControls 360° orbit
   await page.mouse.move(720, 450);
   await page.mouse.down();
-  await page.mouse.move(860, 410, { steps: 8 });
+  await page.mouse.move(850, 420, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(OUT_DIR, "02-v02-turntable-3d.png") });
-  console.log("   Captured 02-v02-turntable-3d.png");
+  console.log("   Captured 02-v02-turntable-3d.png (Twin-Wing Skybridge Turntable)");
 
-  // Return to 3D City Map
+  // Also test Concept 02 (Pixelated Sky-Terrace) right inside Isolated 3D!
+  await rightAside.getByRole("button", { name: /02 \/ PIXELATED SKY-TERRACE/i }).click();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(OUT_DIR, "07-v02-pixelated-sky-terrace.png") });
+  console.log("   Captured 07-v02-pixelated-sky-terrace.png");
+
+  // Return to 3D City Map & Parcel #38608
   await page.getByRole("button", { name: /BACK TO 3D CITY MAP/i }).click();
   await page.waitForSelector('[data-testid="map-loading-overlay"]', {
     state: "detached",
     timeout: 45000,
   });
-  await page.waitForTimeout(2600);
+  await page.locator("aside").first().getByRole("button", { name: /Pracharat Sai 2 Parcel #38608/i }).click();
+  await page.waitForTimeout(2400);
 
   // Shot 3: Dusk Time-of-Day Lighting (19:00) + Glass Tower Palette
   console.log("3. Testing Dusk Time-of-Day & Palette Switch...");

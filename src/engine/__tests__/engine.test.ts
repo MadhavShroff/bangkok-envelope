@@ -72,7 +72,14 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
       expect(res.rules.zoneCode).toBe("พ.3");
       expect(res.rules.baseFar).toBe(7.0);
       expect(res.rules.osrPct).toBe(4.5);
-      expect(res.concepts.length).toBe(3);
+      expect(res.concepts.length).toBe(4);
+      // Verify strictly unique concept IDs & 01/ 02/ 03/ 04/ numbering
+      const uniqueIds = new Set(res.concepts.map((c) => c.id));
+      expect(uniqueIds.size).toBe(4);
+      expect(res.concepts[0].name.startsWith("01 /")).toBe(true);
+      expect(res.concepts[1].name.startsWith("02 /")).toBe(true);
+      expect(res.concepts[2].name.startsWith("03 /")).toBe(true);
+      expect(res.concepts[3].name.startsWith("04 /")).toBe(true);
 
       for (const c of res.concepts) {
         const sumFloors = c.floors.reduce((acc, f) => acc + f.areaSqm, 0);

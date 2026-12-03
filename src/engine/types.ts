@@ -171,7 +171,11 @@ export interface ComplianceCheck {
   detail: string;
 }
 
-export type ConceptStrategy = "max_yield" | "terraced_courtyard" | "sub_threshold";
+export type ConceptStrategy =
+  | "max_yield"
+  | "terraced_courtyard"
+  | "twin_skybridge"
+  | "sub_threshold";
 
 export interface ConceptDesign {
   id: ConceptStrategy;
