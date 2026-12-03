@@ -165,7 +165,14 @@ export function DeveloperBriefModal({
             <Button size="sm" variant="accent" onClick={() => window.print()}>
               <Printer className="w-3.5 h-3.5" /> PRINT / PDF
             </Button>
-            <Button size="sm" variant="outline" className="bg-[#FAF9F5] text-[#0E0E0E] px-2" onClick={onClose}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-[#FAF9F5] text-[#0E0E0E] px-2"
+              onClick={onClose}
+              data-testid="close-brief-modal-btn"
+              aria-label="Close feasibility brief"
+            >
               <X className="w-4 h-4" />
             </Button>
           </div>

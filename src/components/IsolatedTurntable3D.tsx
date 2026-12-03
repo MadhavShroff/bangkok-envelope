@@ -312,7 +312,7 @@ export function IsolatedTurntable3D({
 
   return (
     <div
-      className="relative flex-1 h-full min-h-[540px] bg-[#F0EFE9] overflow-hidden"
+      className="relative flex-1 h-full min-h-[360px] bg-[#F0EFE9] overflow-hidden"
       data-testid="isolated-turntable-3d"
     >
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
@@ -320,7 +320,7 @@ export function IsolatedTurntable3D({
       {/* Top Bar */}
       <div className="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto flex items-center gap-2">
-          <Button size="sm" variant="accent" onClick={onExitTurntable}>
+          <Button size="sm" variant="accent" onClick={onExitTurntable} data-testid="exit-turntable-btn">
             <MapIcon className="w-3.5 h-3.5" /> BACK TO 3D CITY MAP
           </Button>
           <Badge variant="default" className="text-[11px] py-1 px-2.5">

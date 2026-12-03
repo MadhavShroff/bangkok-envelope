@@ -147,7 +147,7 @@ export function LeftControlRail({
   const activeRoadIndices = new Set(plot.roadEdges.map((r) => r.edgeIndex));
 
   return (
-    <aside className="w-full lg:w-[390px] xl:w-[420px] shrink-0 border-r-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
+    <aside className="w-full lg:w-[340px] xl:w-[375px] shrink-0 border-r-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
       {/* SECTION 01: REAL OFFICIAL BMA PARCELS & ZONE พ.3-6 */}
       <section className="p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">

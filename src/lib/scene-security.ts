@@ -93,6 +93,7 @@ export const ALLOWED_SCENE_LAYERS: Record<string, string> = {
   roadCurbs: "bma-road-curbs-2568.geojson",
   mobility: "tao-poon-mobility.geojson",
   elevated: "osm-elevated-infra.geojson",
+  underground: "tao-poon-underground.geojson",
   busStops: "osm-bus-stops.geojson",
   transit: "transit-stations.geojson",
 };

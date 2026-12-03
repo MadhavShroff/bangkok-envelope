@@ -66,9 +66,52 @@ body {
 
 .maplibregl-ctrl-attrib {
   font-family: var(--font-mono);
-  font-size: 11px !important;
-  background: rgba(244, 243, 238, 0.92) !important;
+  font-size: 10px !important;
+  background: rgba(244, 243, 238, 0.9) !important;
   color: #0e0e0e !important;
-  border-top: 1.5px solid #0e0e0e;
-  border-left: 1.5px solid #0e0e0e;
+  border-top: 1px solid #0e0e0e;
+  border-left: 1px solid #0e0e0e;
+}
+
+/* Tactile desktop hover feedback for plot vertex & midpoint handles */
+.bkk-vertex-handle {
+  width: 11px;
+  height: 11px;
+  background: rgba(250, 249, 245, 0.94);
+  border: 2px solid #0e0e0e;
+  outline: 1px solid #d92b2b;
+  cursor: grab;
+  transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.bkk-vertex-handle:hover {
+  transform: scale(1.42);
+  background: #d92b2b;
+  outline: 2px solid #faf9f5;
+  box-shadow: 0 0 0 2px #0e0e0e;
+}
+
+.bkk-vertex-handle:active {
+  cursor: grabbing;
+  transform: scale(1.25);
+}
+
+.bkk-mid-handle {
+  width: 11px;
+  height: 11px;
+  background: #0e0e0e;
+  color: #faf9f5;
+  font-size: 9px;
+  line-height: 11px;
+  text-align: center;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: transform 120ms ease, background-color 120ms ease, opacity 120ms ease;
+}
+
+.bkk-mid-handle:hover {
+  transform: scale(1.45);
+  background: #d92b2b;
+  opacity: 1;
 }

@@ -8,6 +8,7 @@
     "start": "next start --port 3456",
     "lint": "next lint",
     "test": "vitest run",
+    "test:e2e": "NODE_PATH=/home/madhavshroff/tangram-workspace/node_modules node scripts/test-ui-behavior.mjs",
     "bench": "tsx scripts/benchmark-pipelines.ts"
   },
   "dependencies": {

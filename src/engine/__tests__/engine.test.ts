@@ -333,4 +333,87 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
     }
     expect(crossCount).toBe(0);
   });
+
+  it("verifies underground MRT Blue Line portal continuity (0.0m gap), depths & official BMA deviance audit", () => {
+    const ugPath = path.join(process.cwd(), "server-data/tao-poon-underground.geojson");
+    const elevPath = path.join(process.cwd(), "server-data/osm-elevated-infra.geojson");
+    const ug = JSON.parse(fs.readFileSync(ugPath, "utf-8")) as {
+      meta: {
+        counts: Record<string, number>;
+        devianceAudit: {
+          portalContinuity: { viaductToPortalMaxGapM: number; portalToBoredMaxGapM: number; continuous: boolean };
+          osmVsBmaRailDeviance: {
+            elevatedBlueLine: { meanM: number; rmsM: number };
+            undergroundPortalAndStationZone: { meanM: number; rmsM: number };
+          };
+          verticalClearance: { clayCoverBufferAboveCrownM: number; clearOfBasements: boolean };
+          bmaGroundDatumMsl: { benchmarkCount: number; meanMslM: number };
+        };
+      };
+      features: Array<{
+        geometry: { type: string; coordinates: number[][] | number[] };
+        properties: { kind: string; name?: string; z_start_m?: number; z_end_m?: number; z_top_m?: number; z_bot_m?: number };
+      }>;
+    };
+    const elev = JSON.parse(fs.readFileSync(elevPath, "utf-8")) as {
+      features: Array<{
+        geometry: { type: string; coordinates: [number, number][] };
+        properties: { kind: string; name?: string };
+      }>;
+    };
+
+    // 1. Verify expected real subterranean categories exist
+    expect(ug.meta.counts.mrt_blue_tunnel).toBeGreaterThanOrEqual(2);
+    expect(ug.meta.counts.mrt_blue_portal).toBe(2);
+    expect(ug.meta.counts.pedestrian_subway).toBeGreaterThanOrEqual(4);
+    expect(ug.meta.counts.road_tunnel).toBeGreaterThanOrEqual(4);
+    expect(ug.meta.counts.underground_station).toBe(1);
+
+    // 2. Verify BMA geodetic datum & deviance audit bounds
+    const audit = ug.meta.devianceAudit;
+    expect(audit.portalContinuity.continuous).toBe(true);
+    expect(audit.portalContinuity.viaductToPortalMaxGapM).toBeLessThan(0.25);
+    expect(audit.portalContinuity.portalToBoredMaxGapM).toBeLessThan(0.25);
+    expect(audit.osmVsBmaRailDeviance.elevatedBlueLine.meanM).toBeLessThan(1.5);
+    expect(audit.osmVsBmaRailDeviance.elevatedBlueLine.rmsM).toBeLessThan(2.0);
+    expect(audit.osmVsBmaRailDeviance.undergroundPortalAndStationZone.meanM).toBeLessThan(8.0);
+    expect(audit.verticalClearance.clearOfBasements).toBe(true);
+    expect(audit.verticalClearance.clayCoverBufferAboveCrownM).toBeGreaterThanOrEqual(3.5);
+    expect(audit.bmaGroundDatumMsl.benchmarkCount).toBeGreaterThanOrEqual(5);
+    expect(audit.bmaGroundDatumMsl.meanMslM).toBeGreaterThan(0.5);
+    expect(audit.bmaGroundDatumMsl.meanMslM).toBeLessThan(3.0);
+
+    // 3. Independently re-verify in Anchored UTM 47N that both elevated Blue Line portal ramps meet the underground cut-and-cover portals within <0.25m
+    const elevRampEastPts: Vec2[] = [];
+    for (const f of elev.features) {
+      if (f.properties.kind !== "rail_viaduct") continue;
+      if (!String(f.properties.name ?? "").toLowerCase().includes("blue")) continue;
+      const pts = f.geometry.coordinates.map((c) => lngLatToUtm47N(c));
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (len < 120) {
+        const east = f.geometry.coordinates[0][0] > f.geometry.coordinates[f.geometry.coordinates.length - 1][0]
+          ? pts[0]
+          : pts[pts.length - 1];
+        elevRampEastPts.push(east);
+      }
+    }
+    const ugPortalWestPts: Vec2[] = [];
+    for (const f of ug.features) {
+      if (f.properties.kind === "mrt_blue_portal" && f.geometry.type === "LineString") {
+        const coords = f.geometry.coordinates as [number, number][];
+        const pts = coords.map((c) => lngLatToUtm47N(c));
+        const west = coords[0][0] < coords[coords.length - 1][0] ? pts[0] : pts[pts.length - 1];
+        ugPortalWestPts.push(west);
+        expect(f.properties.z_start_m).toBeCloseTo(0.5, 1);
+        expect(f.properties.z_end_m).toBeCloseTo(-16.5, 1);
+      }
+    }
+    expect(elevRampEastPts.length).toBe(2);
+    expect(ugPortalWestPts.length).toBe(2);
+    for (const ep of elevRampEastPts) {
+      const minGap = Math.min(...ugPortalWestPts.map((wp) => Math.hypot(ep[0] - wp[0], ep[1] - wp[1])));
+      expect(minGap).toBeLessThan(0.25);
+    }
+  });
 });

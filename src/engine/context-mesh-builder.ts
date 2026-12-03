@@ -1241,3 +1241,324 @@ export function buildElevatedInfraGroup(
     },
   };
 }
+
+export interface UndergroundInfraBundle {
+  group: THREE.Group;
+  drawCalls: number;
+  triangles: number;
+  tunnelCount: number;
+  portalCount: number;
+  roadTunnelCount: number;
+  pedestrianSubwayCount: number;
+  culvertCount: number;
+  dispose: () => void;
+}
+
+/**
+ * Appends a 3D cylindrical bored tunnel tube (8-sided radial cross section)
+ * along a polyline with smoothly varying z elevation.
+ */
+function appendCylindricalTube(
+  pts: Vec2[],
+  radiusM: number,
+  zStartM: number,
+  zEndM: number,
+  positions: number[],
+  normals: number[],
+  sides = 8
+) {
+  if (pts.length < 2) return;
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    cum.push(total);
+  }
+  if (total < 0.2) return;
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 0.2) continue;
+
+    const z0 = zStartM + (zEndM - zStartM) * (cum[i] / total);
+    const z1 = zStartM + (zEndM - zStartM) * (cum[i + 1] / total);
+    const lx = -dy / len;
+    const ly = dx / len;
+
+    for (let s = 0; s < sides; s++) {
+      const a0 = (s / sides) * Math.PI * 2;
+      const a1 = ((s + 1) / sides) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+
+      const n0x = lx * c0, n0y = ly * c0, n0z = s0;
+      const n1x = lx * c1, n1y = ly * c1, n1z = s1;
+
+      const v00x = p0[0] + n0x * radiusM, v00y = p0[1] + n0y * radiusM, v00z = z0 + n0z * radiusM;
+      const v01x = p0[0] + n1x * radiusM, v01y = p0[1] + n1y * radiusM, v01z = z0 + n1z * radiusM;
+      const v10x = p1[0] + n0x * radiusM, v10y = p1[1] + n0y * radiusM, v10z = z1 + n0z * radiusM;
+      const v11x = p1[0] + n1x * radiusM, v11y = p1[1] + n1y * radiusM, v11z = z1 + n1z * radiusM;
+
+      positions.push(
+        v00x, v00y, v00z, v10x, v10y, v10z, v11x, v11y, v11z,
+        v00x, v00y, v00z, v11x, v11y, v11z, v01x, v01y, v01z
+      );
+      normals.push(
+        n0x, n0y, n0z, n0x, n0y, n0z, n1x, n1y, n1z,
+        n0x, n0y, n0z, n1x, n1y, n1z, n1x, n1y, n1z
+      );
+    }
+  }
+}
+
+/**
+ * Appends a 3D subterranean rectangular box tunnel (cut-and-cover portal,
+ * road tunnel, pedestrian subway concourse, or drainage culvert).
+ */
+function appendSubsurfaceBox(
+  pts: Vec2[],
+  widthM: number,
+  heightM: number,
+  zStartM: number,
+  zEndM: number,
+  positions: number[],
+  normals: number[]
+) {
+  if (pts.length < 2) return;
+  const halfW = widthM * 0.5;
+  const halfH = heightM * 0.5;
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    cum.push(total);
+  }
+  if (total < 0.2) return;
+
+  const pushQuad = (
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    d: [number, number, number],
+    nx: number,
+    ny: number,
+    nz: number
+  ) => {
+    positions.push(
+      a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
+      a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]
+    );
+    for (let k = 0; k < 6; k++) normals.push(nx, ny, nz);
+  };
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 0.2) continue;
+    const lx = (-dy / len) * halfW;
+    const ly = (dx / len) * halfW;
+    const z0 = zStartM + (zEndM - zStartM) * (cum[i] / total);
+    const z1 = zStartM + (zEndM - zStartM) * (cum[i + 1] / total);
+
+    const aL: Vec2 = [p0[0] + lx, p0[1] + ly];
+    const aR: Vec2 = [p0[0] - lx, p0[1] - ly];
+    const bL: Vec2 = [p1[0] + lx, p1[1] + ly];
+    const bR: Vec2 = [p1[0] - lx, p1[1] - ly];
+
+    // Roof slab
+    pushQuad([aR[0], aR[1], z0 + halfH], [bR[0], bR[1], z1 + halfH], [bL[0], bL[1], z1 + halfH], [aL[0], aL[1], z0 + halfH], 0, 0, 1);
+    // Floor invert
+    pushQuad([aL[0], aL[1], z0 - halfH], [bL[0], bL[1], z1 - halfH], [bR[0], bR[1], z1 - halfH], [aR[0], aR[1], z0 - halfH], 0, 0, -1);
+    // Left wall
+    pushQuad([aL[0], aL[1], z0 - halfH], [aL[0], aL[1], z0 + halfH], [bL[0], bL[1], z1 + halfH], [bL[0], bL[1], z1 - halfH], lx / halfW, ly / halfW, 0);
+    // Right wall
+    pushQuad([aR[0], aR[1], z0 - halfH], [bR[0], bR[1], z1 - halfH], [bR[0], bR[1], z1 + halfH], [aR[0], aR[1], z0 + halfH], -lx / halfW, -ly / halfW, 0);
+  }
+}
+
+/**
+ * Builds 1:1 3D Subterranean Bangkok Infrastructure in Anchored UTM 47N (z < 0):
+ * - MRT Blue Line twin bored TBM tunnels (Ø 6.3m at -16.5m) + cut-and-cover portal ramps (+0.5m -> -16.5m)
+ * - MRT Bang Sue Underground Station double-level concourse & platform box (-4.2m .. -19.5m)
+ * - Subterranean pedestrian concourse subways (-5.0m)
+ * - Subterranean vehicle service tunnels & road underpasses (-4.2m .. -5.5m)
+ * - Khlong Prapa / Khlong Bang Pho subterranean canal culverts (-3.2m)
+ */
+export function buildUndergroundInfraGroup(
+  undergroundFc: GeoJSON.FeatureCollection | null,
+  anchorLngLat: LngLat = ZONE_ANCHOR_LNGLAT
+): UndergroundInfraBundle {
+  const group = new THREE.Group();
+  const disposables: Array<{ dispose: () => void }> = [];
+  let drawCalls = 0;
+  let triangles = 0;
+  let tunnelCount = 0;
+  let portalCount = 0;
+  let roadTunnelCount = 0;
+  let pedestrianSubwayCount = 0;
+  let culvertCount = 0;
+
+  const mrtTubePos: number[] = [];
+  const mrtTubeNorm: number[] = [];
+  const mrtPortalPos: number[] = [];
+  const mrtPortalNorm: number[] = [];
+  const roadTunPos: number[] = [];
+  const roadTunNorm: number[] = [];
+  const pedSubPos: number[] = [];
+  const pedSubNorm: number[] = [];
+  const culvertPos: number[] = [];
+  const culvertNorm: number[] = [];
+  const railCenterPts: number[] = [];
+
+  for (const f of undergroundFc?.features ?? []) {
+    const p = (f.properties ?? {}) as Record<string, unknown>;
+    const kind = String(p.kind ?? "");
+
+    if (f.geometry?.type === "Point" && kind === "underground_station") {
+      const [lng, lat] = f.geometry.coordinates;
+      const [sx, sy] = lngLatToLocalMeters([lng, lat], anchorLngLat);
+      const lenM = Number(p.length_m ?? 210);
+      const widM = Number(p.width_m ?? 22);
+      const zTop = Number(p.z_top_m ?? -4.2);
+      const zBot = Number(p.z_bot_m ?? -19.5);
+      const hM = Math.abs(zTop - zBot);
+      const bearingRad = (Number(p.bearing_deg ?? -24.5) * Math.PI) / 180;
+
+      const boxGeo = new THREE.BoxGeometry(lenM, widM, hM);
+      const boxMat = new THREE.MeshStandardMaterial({
+        color: 0x0066e6,
+        emissive: 0x003388,
+        emissiveIntensity: 0.45,
+        transparent: true,
+        opacity: 0.48,
+        roughness: 0.35,
+        metalness: 0.2,
+      });
+      const boxMesh = new THREE.Mesh(boxGeo, boxMat);
+      boxMesh.position.set(sx, sy, (zTop + zBot) * 0.5);
+      boxMesh.rotation.z = bearingRad;
+      boxMesh.frustumCulled = false;
+
+      const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+      const edgesMat = new THREE.LineBasicMaterial({ color: 0x38bdf8 });
+      const wire = new THREE.LineSegments(edgesGeo, edgesMat);
+      boxMesh.add(wire);
+
+      group.add(boxMesh);
+      disposables.push(boxGeo, boxMat, edgesGeo, edgesMat);
+      drawCalls += 2;
+      triangles += 12;
+      continue;
+    }
+
+    if (f.geometry?.type !== "LineString") continue;
+    const coords = f.geometry.coordinates;
+    if (coords.length < 2) continue;
+    const pts: Vec2[] = coords.map((c) => lngLatToLocalMeters([c[0], c[1]], anchorLngLat));
+    const zStart = Number(p.z_start_m ?? -6.0);
+    const zEnd = Number(p.z_end_m ?? zStart);
+
+    if (kind === "mrt_blue_tunnel") {
+      tunnelCount++;
+      const radius = Number(p.diameter_m ?? 6.3) * 0.5;
+      appendCylindricalTube(pts, radius, zStart, zEnd, mrtTubePos, mrtTubeNorm, 8);
+      for (let i = 0; i < pts.length - 1; i++) {
+        railCenterPts.push(pts[i][0], pts[i][1], zStart, pts[i + 1][0], pts[i + 1][1], zEnd);
+      }
+    } else if (kind === "mrt_blue_portal") {
+      portalCount++;
+      const w = Number(p.width_m ?? 7.4);
+      appendSubsurfaceBox(pts, w, 5.8, zStart - 2.6, zEnd, mrtPortalPos, mrtPortalNorm);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const f0 = i / (pts.length - 1);
+        const f1 = (i + 1) / (pts.length - 1);
+        railCenterPts.push(
+          pts[i][0], pts[i][1], zStart + (zEnd - zStart) * f0,
+          pts[i + 1][0], pts[i + 1][1], zStart + (zEnd - zStart) * f1
+        );
+      }
+    } else if (kind === "road_tunnel") {
+      roadTunnelCount++;
+      appendSubsurfaceBox(pts, Number(p.width_m ?? 7.6), Number(p.height_m ?? 4.2), zStart, zEnd, roadTunPos, roadTunNorm);
+    } else if (kind === "pedestrian_subway") {
+      pedestrianSubwayCount++;
+      appendSubsurfaceBox(pts, Number(p.width_m ?? 5.5), Number(p.height_m ?? 3.4), zStart, zEnd, pedSubPos, pedSubNorm);
+    } else if (kind === "canal_culvert") {
+      culvertCount++;
+      appendSubsurfaceBox(pts, Number(p.width_m ?? 4.2), Number(p.height_m ?? 2.6), zStart, zEnd, culvertPos, culvertNorm);
+    }
+  }
+
+  const addTunnelMesh = (
+    pos: number[],
+    norm: number[],
+    color: number,
+    emissive: number,
+    opacity: number
+  ) => {
+    if (pos.length === 0) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(norm), 3));
+    const m = new THREE.MeshStandardMaterial({
+      color,
+      emissive,
+      emissiveIntensity: 0.42,
+      roughness: 0.38,
+      metalness: 0.22,
+      transparent: opacity < 1,
+      opacity,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    disposables.push(g, m);
+    drawCalls++;
+    triangles += pos.length / 9;
+  };
+
+  // Draw Call 1: MRT Blue Line Bored Twin TBM Tubes (-16.5m)
+  addTunnelMesh(mrtTubePos, mrtTubeNorm, 0x0080ff, 0x0048aa, 0.88);
+  // Draw Call 2: MRT Blue Line Cut-and-Cover Portal Ramps (+0.5m -> -16.5m)
+  addTunnelMesh(mrtPortalPos, mrtPortalNorm, 0x1d4ed8, 0x1e3a8a, 0.92);
+  // Draw Call 3: Subterranean Vehicle Road & Service Tunnels (-4.2m .. -5.5m)
+  addTunnelMesh(roadTunPos, roadTunNorm, 0xea580c, 0x9a3412, 0.88);
+  // Draw Call 4: Subterranean Pedestrian Subway Concourses (-5.0m)
+  addTunnelMesh(pedSubPos, pedSubNorm, 0xf59e0b, 0x92400e, 0.88);
+  // Draw Call 5: Khlong Prapa / Bang Pho Canal Culverts (-3.2m)
+  addTunnelMesh(culvertPos, culvertNorm, 0x0d9488, 0x115e59, 0.82);
+
+  // Draw Call 6: Luminous MRT Rail Centerline Axis inside Bored Tubes
+  if (railCenterPts.length > 0) {
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(railCenterPts), 3));
+    const lm = new THREE.LineBasicMaterial({ color: 0x7dd3fc });
+    const lines = new THREE.LineSegments(lg, lm);
+    lines.frustumCulled = false;
+    group.add(lines);
+    disposables.push(lg, lm);
+    drawCalls++;
+  }
+
+  return {
+    group,
+    drawCalls,
+    triangles: Math.round(triangles),
+    tunnelCount,
+    portalCount,
+    roadTunnelCount,
+    pedestrianSubwayCount,
+    culvertCount,
+    dispose: () => {
+      for (const d of disposables) d.dispose();
+    },
+  };
+}

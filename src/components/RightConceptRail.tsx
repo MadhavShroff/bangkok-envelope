@@ -32,7 +32,7 @@ export function RightConceptRail({
   const [showFloorTable, setShowFloorTable] = useState(false);
 
   return (
-    <aside className="w-full lg:w-[430px] xl:w-[470px] shrink-0 border-l-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
+    <aside className="w-full lg:w-[360px] xl:w-[405px] shrink-0 border-l-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
       {/* CONCEPT SWITCHER (3 RESPONSIVE CONCEPTS) */}
       <section className="p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">

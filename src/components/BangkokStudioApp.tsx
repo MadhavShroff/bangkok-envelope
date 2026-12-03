@@ -22,9 +22,10 @@ import { CoverageMapView } from "@/components/CoverageMapView";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Pencil } from "lucide-react";
+import { Layers, Map as MapIcon, Pencil, SlidersHorizontal } from "lucide-react";
 
 type TopTab = "studio" | "coverage";
+type MobilePane = "map" | "controls" | "concepts";
 
 const STRATEGY_ORDER = [
   "max_yield",
@@ -39,6 +40,7 @@ export function BangkokStudioApp() {
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
   const [isDraggingVertex, setIsDraggingVertex] = useState<boolean>(false);
   const [topTab, setTopTab] = useState<TopTab>("studio");
+  const [mobilePane, setMobilePane] = useState<MobilePane>("map");
 
   // Beautification & Isolated 3D (with Turntable) state
   const [palette, setPalette] = useState<MaterialPalette>("tropical_modern");
@@ -243,16 +245,16 @@ export function BangkokStudioApp() {
   }, []);
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F4F3EE] text-[#0E0E0E]">
-      {/* TOP BRUTALIST STUDIO HEADER */}
-      <header className="h-16 shrink-0 border-b-2 border-[#0E0E0E] bg-[#FAF9F5] px-4 md:px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-4 h-8 bg-[#D92B2B] border-2 border-[#0E0E0E] shrink-0" />
+    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#F4F3EE] text-[#0E0E0E]">
+      {/* TOP BRUTALIST STUDIO HEADER (Compact h-12 on mobile, h-16 on desktop) */}
+      <header className="h-12 lg:h-16 shrink-0 border-b-2 border-[#0E0E0E] bg-[#FAF9F5] px-3 md:px-6 flex items-center justify-between gap-2 md:gap-4">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0">
+          <div className="w-3 h-6 lg:w-4 lg:h-8 bg-[#D92B2B] border-2 border-[#0E0E0E] shrink-0" />
           <div className="min-w-0">
-            <h1 className="text-xl md:text-2xl font-bold uppercase tracking-tight leading-none truncate">
+            <h1 className="text-sm sm:text-lg lg:text-2xl font-bold uppercase tracking-tight leading-none truncate">
               BKK // พ.3-6 ENVELOPE
             </h1>
-            <p className="font-mono text-[11px] font-bold text-[#57554F] uppercase tracking-wider mt-0.5 hidden sm:block">
+            <p className="font-mono text-[11px] font-bold text-[#57554F] uppercase tracking-wider mt-0.5 hidden lg:block">
               {plot.draft4Preview
                 ? "DRAFT 4 PREVIEW (พ.8-2 · FAR 10:1 · OSR 3.5%) · TAO POON UTM 47N"
                 : "ENACTED B.E. 2556 ZONE พ.3-6 (FAR 7:1 · OSR 4.5%) · TAO POON UTM 47N"}
@@ -265,9 +267,13 @@ export function BangkokStudioApp() {
           onValueChange={(v) => setTopTab(v as TopTab)}
           className="shrink-0"
         >
-          <TabsList>
-            <TabsTrigger value="studio">3D STUDIO</TabsTrigger>
-            <TabsTrigger value="coverage">DATA & DATES</TabsTrigger>
+          <TabsList className="h-8 lg:h-10">
+            <TabsTrigger value="studio" className="text-[10px] lg:text-xs px-2 lg:px-3">
+              3D STUDIO
+            </TabsTrigger>
+            <TabsTrigger value="coverage" className="text-[10px] lg:text-xs px-2 lg:px-3">
+              DATA &amp; DATES
+            </TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -298,72 +304,102 @@ export function BangkokStudioApp() {
         </div>
       </header>
 
-      {/* MAIN BODY */}
+      {/* MAIN BODY (Responsive 3-pane desktop / full-height tabbed mobile) */}
       <main className="flex-1 min-h-0 flex overflow-hidden">
         {topTab === "studio" && (
-          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-            <LeftControlRail
-              plot={plot}
-              result={result}
-              isDrawing={isDrawing}
-              palette={palette}
-              hourOfDay={hourOfDay}
-              showFoliage={showFoliage}
-              onSelectPreset={handleSelectPreset}
-              onToggleDrawing={setIsDrawing}
-              onChangeBuildingType={handleChangeBuildingType}
-              onChangePrimaryRoadWidth={handleChangePrimaryRoadWidth}
-              onToggleRoadEdge={handleToggleRoadEdge}
-              onChangeAvgUnitSize={handleChangeAvgUnitSize}
-              onToggleRule={handleToggleRule}
-              onUpdateFarBonus={handleUpdateFarBonus}
-              onToggleDraft4={handleToggleDraft4}
-              onChangePalette={setPalette}
-              onChangeHour={setHourOfDay}
-              onToggleFoliage={() => setShowFoliage((v) => !v)}
-            />
-
-            {isIsolated3D ? (
-              <IsolatedTurntable3D
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+            <div
+              className={
+                mobilePane === "controls"
+                  ? "flex-1 min-h-0 flex lg:flex-none lg:h-full"
+                  : "hidden lg:flex lg:h-full"
+              }
+            >
+              <LeftControlRail
+                plot={plot}
                 result={result}
-                activeConcept={activeConcept}
-                activeConceptIndex={activeConceptIndex}
+                isDrawing={isDrawing}
                 palette={palette}
                 hourOfDay={hourOfDay}
                 showFoliage={showFoliage}
+                onSelectPreset={(p) => {
+                  handleSelectPreset(p);
+                  setMobilePane("map");
+                }}
+                onToggleDrawing={(v) => {
+                  setIsDrawing(v);
+                  if (v) setMobilePane("map");
+                }}
+                onChangeBuildingType={handleChangeBuildingType}
+                onChangePrimaryRoadWidth={handleChangePrimaryRoadWidth}
+                onToggleRoadEdge={handleToggleRoadEdge}
+                onChangeAvgUnitSize={handleChangeAvgUnitSize}
+                onToggleRule={handleToggleRule}
+                onUpdateFarBonus={handleUpdateFarBonus}
+                onToggleDraft4={handleToggleDraft4}
                 onChangePalette={setPalette}
                 onChangeHour={setHourOfDay}
                 onToggleFoliage={() => setShowFoliage((v) => !v)}
-                onExitTurntable={() => setIsIsolated3D(false)}
               />
-            ) : (
-              <BangkokViewport3D
-                plot={plot}
-                result={result}
-                activeConcept={activeConcept}
-                activeConceptIndex={activeConceptIndex}
-                palette={palette}
-                hourOfDay={hourOfDay}
-                showFoliage={showFoliage}
-                showDraft4={Boolean(plot.draft4Preview)}
-                isDrawing={isDrawing}
-                onToggleDrawing={setIsDrawing}
-                onToggleDraft4={handleToggleDraft4}
-                onEnterTurntable={() => setIsIsolated3D(true)}
-                onSelectOfficialParcel={handleSelectOfficialParcel}
-                onUpdatePolygon={handleUpdatePolygon}
-              />
-            )}
+            </div>
 
-            <RightConceptRail
-              result={result}
-              activeConceptIndex={activeConceptIndex}
-              onSelectConcept={(idx) => {
-                setIsDraggingVertex(false);
-                setActiveConceptIndex(idx);
-              }}
-              onOpenBriefModal={() => setShowBriefModal(true)}
-            />
+            <div
+              className={
+                mobilePane === "map"
+                  ? "flex-1 min-h-0 flex relative"
+                  : "hidden lg:flex lg:flex-1 lg:min-h-0 relative"
+              }
+            >
+              {isIsolated3D ? (
+                <IsolatedTurntable3D
+                  result={result}
+                  activeConcept={activeConcept}
+                  activeConceptIndex={activeConceptIndex}
+                  palette={palette}
+                  hourOfDay={hourOfDay}
+                  showFoliage={showFoliage}
+                  onChangePalette={setPalette}
+                  onChangeHour={setHourOfDay}
+                  onToggleFoliage={() => setShowFoliage((v) => !v)}
+                  onExitTurntable={() => setIsIsolated3D(false)}
+                />
+              ) : (
+                <BangkokViewport3D
+                  plot={plot}
+                  result={result}
+                  activeConcept={activeConcept}
+                  activeConceptIndex={activeConceptIndex}
+                  palette={palette}
+                  hourOfDay={hourOfDay}
+                  showFoliage={showFoliage}
+                  showDraft4={Boolean(plot.draft4Preview)}
+                  isDrawing={isDrawing}
+                  onToggleDrawing={setIsDrawing}
+                  onToggleDraft4={handleToggleDraft4}
+                  onEnterTurntable={() => setIsIsolated3D(true)}
+                  onSelectOfficialParcel={handleSelectOfficialParcel}
+                  onUpdatePolygon={handleUpdatePolygon}
+                />
+              )}
+            </div>
+
+            <div
+              className={
+                mobilePane === "concepts"
+                  ? "flex-1 min-h-0 flex lg:flex-none lg:h-full"
+                  : "hidden lg:flex lg:h-full"
+              }
+            >
+              <RightConceptRail
+                result={result}
+                activeConceptIndex={activeConceptIndex}
+                onSelectConcept={(idx) => {
+                  setIsDraggingVertex(false);
+                  setActiveConceptIndex(idx);
+                }}
+                onOpenBriefModal={() => setShowBriefModal(true)}
+              />
+            </div>
           </div>
         )}
 
@@ -373,6 +409,46 @@ export function BangkokStudioApp() {
           </div>
         )}
       </main>
+
+      {/* MOBILE BOTTOM WORKSPACE SWITCHER (< 1024px) */}
+      {topTab === "studio" && (
+        <nav
+          className="lg:hidden h-12 shrink-0 border-t-2 border-[#0E0E0E] bg-[#FAF9F5] grid grid-cols-3 divide-x-2 divide-[#0E0E0E]"
+          data-testid="mobile-pane-nav"
+          aria-label="Mobile workspace tabs"
+        >
+          <button
+            type="button"
+            onClick={() => setMobilePane("map")}
+            data-testid="mobile-tab-map"
+            className={`font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              mobilePane === "map" ? "bg-[#0E0E0E] text-[#FAF9F5]" : "text-[#0E0E0E]"
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" /> 3D MAP
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("controls")}
+            data-testid="mobile-tab-controls"
+            className={`font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              mobilePane === "controls" ? "bg-[#0E0E0E] text-[#FAF9F5]" : "text-[#0E0E0E]"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" /> PLOT &amp; RULES
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("concepts")}
+            data-testid="mobile-tab-concepts"
+            className={`font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              mobilePane === "concepts" ? "bg-[#0E0E0E] text-[#FAF9F5]" : "text-[#0E0E0E]"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" /> CONCEPTS ({result.concepts.length})
+          </button>
+        </nav>
+      )}
 
       {showBriefModal && (
         <DeveloperBriefModal

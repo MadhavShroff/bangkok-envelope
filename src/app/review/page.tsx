@@ -60,9 +60,27 @@ interface DatasetProvenance {
 const SHOTS = [
   {
     file: "01-v02-taopoon-p36-hero.png",
-    title: "01 // Tao Poon พ.3-6 Hero — Real Chanote Parcel #38608 + 0-200m Real Neighbors",
+    title: "01 // Tao Poon พ.3-6 Hero — Unified Gestalt Control Dock + Real Chanote #38608",
     caption:
-      "Official BMA parcel aligned 1:1 on Anchored UTM 47N (EPSG:32647), 0-200m architectural ubershader buildings with real heights (136m Niche Pride, 107m Ideo Mobi) & Esri 0.5m rooftop RGB, 3D MRT Blue/Purple viaducts, tropical foliage, and rooftop infinity pool.",
+      "Official BMA parcel aligned 1:1 on Anchored UTM 47N (EPSG:32647), 0-200m architectural ubershader buildings, MRT Blue (+14.5m) & Purple (+21.5m) viaducts, tropical foliage, and the compact collapsible top-right Gestalt control hub with ? legend and ⚙ visibility configurator.",
+  },
+  {
+    file: "10-v04-underground-rail-xray.png",
+    title: "02 // Subterranean MRT Blue Line Twin Bored Tunnels (-16.5m) & Ground X-Ray",
+    caption:
+      "Live U/G RAIL toggle drops ground opacity to 36% to expose 3D MRT Blue Line bored twin tubes (Ø 6.3m at -16.5m), the cut-and-cover portal ramp (0.00m continuity gap), MRT Bang Sue BL11 station box, pedestrian subways (-5.0m), road tunnels (-5.5m), and Khlong Prapa culverts (-3.2m).",
+  },
+  {
+    file: "11-v04-bma-official-map-overlay.png",
+    title: "03 // Official BMA 1:1000 City Basemap Overlay (CPUD_Basemap_2568)",
+    caption:
+      "Live toggleable BMA CPUD_Basemap_2568 1:1000 official Bangkok survey raster tiles proxied cleanly in EPSG:3857 via /api/bma-map-tile and aligned 1:1 beneath our parcels, buildings, and 3D envelope.",
+  },
+  {
+    file: "12-v04-mobile-390x844.png",
+    title: "04 // Responsive Mobile Layout (390×844) — Collapsed Dock & Bottom Tab Switcher",
+    caption:
+      "Dedicated mobile layout defaults the control dock collapsed (<4% canvas), dedicates >75% of screen height to the interactive 3D map with zero horizontal overflow, and switches cleanly between 3D MAP, PLOT & RULES, and CONCEPTS (4).",
   },
   {
     file: "02-v02-turntable-3d.png",
@@ -191,7 +209,7 @@ export default function MorningReviewPage() {
           <div className="w-4 h-8 bg-[#D92B2B] border-2 border-[#0E0E0E]" />
           <div>
             <h1 className="text-2xl md:text-3xl font-bold uppercase tracking-tight leading-none">
-              BKK // พ.3-6 ENVELOPE — REVIEW HUB (v0.2)
+              BKK // พ.3-6 ENVELOPE — REVIEW HUB (v0.4)
             </h1>
             <p className="font-mono text-xs font-bold uppercase text-[#57554F] mt-1">
               TAO POON INTERCHANGE · EPSG:32647 UTM 47N · DEADLINE 2026-12-05 02:14 IST · NOT SUBMITTED
@@ -201,7 +219,7 @@ export default function MorningReviewPage() {
 
         <div className="flex items-center gap-3">
           <Badge variant="pass" className="text-xs py-1.5 px-3">
-            10/10 TESTS · 0 CONSOLE ERRORS · UTM 47N VERIFIED
+            15/15 UNIT · 10/10 E2E UI · 0 CONSOLE ERRORS · UTM 47N VERIFIED
           </Badge>
           <Link
             href="/"

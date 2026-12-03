@@ -18,6 +18,33 @@ interface DatasetProvenance {
     elevatedWays: number;
     busStops: number;
     buildingParts: number;
+    undergroundFeatures?: number;
+    bmaElevationBenchmarks?: number;
+  };
+  undergroundDevianceAudit?: {
+    bmaGroundDatumMsl: { benchmarkCount: number; meanMslM: number; minMslM: number; maxMslM: number };
+    portalContinuity: { viaductToPortalMaxGapM: number; portalToBoredMaxGapM: number; continuous: boolean };
+    osmVsBmaRailDeviance: {
+      referenceSource: string;
+      elevatedBlueLine: { sampleCount: number; meanM: number; rmsM: number; p95M: number; maxM: number };
+      undergroundPortalAndStationZone: { sampleCount: number; meanM: number; rmsM: number; p95M: number; maxM: number };
+      undergroundDeepCurveEastOfBangSue: { sampleCount: number; meanM: number; rmsM: number; p95M: number; maxM: number };
+      note: string;
+    };
+    verticalClearance: {
+      mrtBlueTunnelCenterM: number;
+      mrtBlueTunnelDiameterM: number;
+      mrtBlueTunnelCrownM: number;
+      deepestProposedB3BasementM: number;
+      clayCoverBufferAboveCrownM: number;
+      clearOfBasements: boolean;
+    };
+    elevationStandards: Array<{
+      structure: string;
+      elevationM: number;
+      osmLayer: number;
+      authority: string;
+    }>;
   };
   datasets: Array<{
     layer: string;
@@ -153,6 +180,94 @@ export function CoverageMapView() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Underground & Multi-Level Elevation Mathematical Deviance Audit */}
+      {provenance?.undergroundDevianceAudit && (
+        <Card>
+          <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-2xl">
+                SUBSURFACE &amp; ELEVATION MATHEMATICAL DEVIANCE AUDIT
+              </CardTitle>
+              <p className="font-mono text-xs text-[#57554F] mt-1">
+                CROSS-CHECKED IN EPSG:32647 UTM 47N AGAINST OFFICIAL BMA CPUD_BASEMAP_2568/MAPSERVER/{`{1,3}`}
+              </p>
+            </div>
+            <Badge variant="pass" className="font-mono text-xs self-start">
+              PORTAL GAP: {provenance.undergroundDevianceAudit.portalContinuity.viaductToPortalMaxGapM.toFixed(2)}M ·{" "}
+              ELEVATED RMS: {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.elevatedBlueLine.rmsM.toFixed(2)}M
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 font-mono text-xs">
+              <div className="border-2 border-[#0E0E0E] bg-[#F4F3EE] p-3">
+                <p className="text-[#57554F] font-bold">PORTAL CONTINUITY</p>
+                <p className="text-xl font-bold text-[#156E3B] mt-1">
+                  {provenance.undergroundDevianceAudit.portalContinuity.viaductToPortalMaxGapM.toFixed(2)} m
+                </p>
+                <p className="text-[11px] text-[#57554F] mt-1">
+                  Viaduct → Cut-and-Cover → Bored Tunnel exact junction gap.
+                </p>
+              </div>
+              <div className="border-2 border-[#0E0E0E] bg-[#F4F3EE] p-3">
+                <p className="text-[#57554F] font-bold">ELEVATED vs BMA 1:1000</p>
+                <p className="text-xl font-bold text-[#156E3B] mt-1">
+                  {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.elevatedBlueLine.meanM.toFixed(2)} m mean
+                </p>
+                <p className="text-[11px] text-[#57554F] mt-1">
+                  RMS {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.elevatedBlueLine.rmsM.toFixed(2)}m · P95{" "}
+                  {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.elevatedBlueLine.p95M.toFixed(2)}m (
+                  {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.elevatedBlueLine.sampleCount} pts).
+                </p>
+              </div>
+              <div className="border-2 border-[#0E0E0E] bg-[#F4F3EE] p-3">
+                <p className="text-[#57554F] font-bold">U/G PORTAL + STATION</p>
+                <p className="text-xl font-bold text-[#0E0E0E] mt-1">
+                  {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.undergroundPortalAndStationZone.meanM.toFixed(2)} m mean
+                </p>
+                <p className="text-[11px] text-[#57554F] mt-1">
+                  RMS {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.undergroundPortalAndStationZone.rmsM.toFixed(2)}m (deep eastern curve diverges{" "}
+                  {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.undergroundDeepCurveEastOfBangSue.meanM.toFixed(1)}m from BMA surface schematic).
+                </p>
+              </div>
+              <div className="border-2 border-[#0E0E0E] bg-[#F4F3EE] p-3">
+                <p className="text-[#57554F] font-bold">CLAY COVER &amp; MSL DATUM</p>
+                <p className="text-xl font-bold text-[#156E3B] mt-1">
+                  +{provenance.undergroundDevianceAudit.bmaGroundDatumMsl.meanMslM.toFixed(2)} m MSL
+                </p>
+                <p className="text-[11px] text-[#57554F] mt-1">
+                  {provenance.undergroundDevianceAudit.verticalClearance.clayCoverBufferAboveCrownM.toFixed(2)}m soft-clay cover between B3 (-9.6m) &amp; MRT crown (-13.35m).
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border-2 border-[#0E0E0E]">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-[11px] uppercase">
+                    <th className="p-2.5">Infrastructure Structure</th>
+                    <th className="p-2.5 text-right">Elevation (m)</th>
+                    <th className="p-2.5 text-right">OSM Layer</th>
+                    <th className="p-2.5">Authoritative Engineering Reference</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#0E0E0E]/30 text-xs">
+                  {provenance.undergroundDevianceAudit.elevationStandards.map((row) => (
+                    <tr key={row.structure} className="bg-[#FAF9F5]">
+                      <td className="p-2.5 font-bold">{row.structure}</td>
+                      <td className="p-2.5 text-right font-mono font-bold text-[#D92B2B]">
+                        {row.elevationM > 0 ? `+${row.elevationM.toFixed(2)}` : row.elevationM.toFixed(2)} m
+                      </td>
+                      <td className="p-2.5 text-right font-mono">{row.osmLayer}</td>
+                      <td className="p-2.5 text-[#57554F]">{row.authority}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Six-Neighborhood Empirical Coverage Matrix */}
       <Card>

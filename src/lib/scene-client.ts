@@ -27,6 +27,7 @@ export async function fetchProtectedSceneLayer<T = GeoJSON.FeatureCollection>(
     | "roadCurbs"
     | "mobility"
     | "elevated"
+    | "underground"
     | "busStops"
     | "transit"
 ): Promise<T | null> {
