@@ -1,38 +1,115 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { BANGKOK_COVERAGE_MATRIX } from "@/engine/presets";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
+interface DatasetProvenance {
+  extractedAt: string;
+  heroZone: string;
+  datum: string;
+  counts: {
+    parcelsTotal: number;
+    parcelsInP36: number;
+    buildings2569: number;
+    roadsBma: number;
+    roadCurbs2568: number;
+    elevatedWays: number;
+    busStops: number;
+    buildingParts: number;
+  };
+  datasets: Array<{
+    layer: string;
+    source: string;
+    datasetDate: string;
+    authority: string;
+  }>;
+}
+
 export function CoverageMapView() {
+  const [provenance, setProvenance] = useState<DatasetProvenance | null>(null);
+
+  useEffect(() => {
+    fetch("/data/dataset-provenance.json")
+      .then((r) => r.json())
+      .then((d) => setProvenance(d))
+      .catch(() => null);
+  }, []);
+
   return (
     <div className="p-6 md:p-8 max-w-[1500px] mx-auto space-y-8 overflow-y-auto h-full">
       <div className="border-b-2 border-[#0E0E0E] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="font-mono text-sm font-bold uppercase tracking-widest text-[#D92B2B]">
-            02 // EMPIRICAL BANGKOK SPATIAL DATA AUDIT (VERIFIED 2026-12-03)
+            02 // AUTHORITATIVE DATASET DATES, DATUM & BANGKOK COVERAGE AUDIT
           </p>
           <h2 className="text-4xl md:text-5xl font-bold uppercase tracking-tight mt-1">
-            DATA COVERAGE & AUTHORITATIVE SOURCES
+            DATA FRESHNESS, UTM 47N & SOURCES
           </h2>
         </div>
         <Badge variant="pass" className="text-sm py-1.5 px-4 self-start md:self-auto">
-          LIVE BMA ARCGIS 11.5 + OSM + OVERTURE + KARTAVIEW
+          EPSG:32647 UTM 47N · 100.0% BUILDING-IN-PARCEL ALIGNMENT
         </Badge>
       </div>
+
+      {/* Authoritative Dataset Dates & Freshness Table (User-Required!) */}
+      {provenance && (
+        <Card>
+          <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-2xl">
+                RENDERED ENVIRONMENT DATASET DATES & PROVENANCE
+              </CardTitle>
+              <p className="font-mono text-xs text-[#57554F] mt-1">
+                HERO ZONE: {provenance.heroZone} · DATUM: {provenance.datum} · SNAPSHOT:{" "}
+                {provenance.extractedAt}
+              </p>
+            </div>
+            <Badge variant="outline" className="font-mono text-xs self-start">
+              {provenance.counts.parcelsTotal.toLocaleString("en-US")} PARCELS ·{" "}
+              {provenance.counts.buildings2569.toLocaleString("en-US")} BLDGS ·{" "}
+              {provenance.counts.elevatedWays} FLYOVERS/MRT
+            </Badge>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
+                  <th className="p-4">Rendered Layer</th>
+                  <th className="p-4">Dataset Date / Freshness</th>
+                  <th className="p-4">Authority</th>
+                  <th className="p-4">Endpoint / Source</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
+                {provenance.datasets.map((ds) => (
+                  <tr key={ds.layer} className="bg-[#FAF9F5]">
+                    <td className="p-4 font-bold">{ds.layer}</td>
+                    <td className="p-4 font-mono font-bold text-[#D92B2B] whitespace-nowrap">
+                      {ds.datasetDate}
+                    </td>
+                    <td className="p-4 text-xs">{ds.authority}</td>
+                    <td className="p-4 font-mono text-xs text-[#57554F]">{ds.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Authoritative Data Availability Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader>
-            <p className="font-mono text-xs font-bold text-[#57554F]">ZONING & ORDINANCES</p>
-            <CardTitle className="text-2xl">100% PUBLIC LIVE</CardTitle>
+            <p className="font-mono text-xs font-bold text-[#57554F]">CADASTRAL PARCELS</p>
+            <CardTitle className="text-2xl text-[#156E3B]">2,833 SURVEYED</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p className="font-bold">BMA CPUD ArcGIS 11.5 REST (No Auth)</p>
+            <p className="font-bold">BMA_PARCEL_01 (Bang Sue / Tao Poon)</p>
             <p className="text-[#57554F]">
-              607 enacted B.E. 2556 zoning polygons + 147 building-control ordinances + 4,671 July 2026 Draft 4th Rev polygons via native GeoJSON.
+              1,272 official Chanote parcels inside Zone พ.3-6 (zero road overlap). Selected over Rama 9 / พ.4-1 which has 0 public parcels.
             </p>
           </CardContent>
         </Card>
@@ -40,48 +117,48 @@ export function CoverageMapView() {
         <Card>
           <CardHeader>
             <p className="font-mono text-xs font-bold text-[#57554F]">3D BUILDINGS & HEIGHTS</p>
-            <CardTitle className="text-2xl text-[#156E3B]">98.8% MEASURED</CardTitle>
+            <CardTitle className="text-2xl text-[#156E3B]">99.1% MEASURED</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p className="font-bold">BMA HID/BUILDING_2569 (2.56M bldgs)</p>
+            <p className="font-bold">BMA HID/BUILDING_2569 (3,488 bldgs)</p>
             <p className="text-[#57554F]">
-              Beats OSM (3.4–39.3%) and Overture (0% ML heights in BKK). Google Photorealistic 3D Tiles do not cover Bangkok.
+              Real laser/photogrammetric heights up to 136.3 m (Niche Pride) &amp; 106.7 m (Ideo Mobi), cross-checked with OSM PIP + Esri 0.5m rooftop RGB.
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <p className="font-mono text-xs font-bold text-[#57554F]">LEGAL ROAD WIDTHS</p>
-            <CardTitle className="text-2xl">7,760 ROADS LIVE</CardTitle>
+            <p className="font-mono text-xs font-bold text-[#57554F]">UNIFIED CARTESIAN SPACE</p>
+            <CardTitle className="text-2xl">EPSG:32647 UTM 47N</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p className="font-bold">BMA ROAD_BMA FeatureServer (0/1/2)</p>
+            <p className="font-bold">Anchored UTM + Meridian Convergence</p>
             <p className="text-[#57554F]">
-              95% arterial + 68% district soi legal ROW widths (`ROAD_WIDTH`), vs 0–2.7% width tags in OpenStreetMap.
+              Eliminates +0.598% spherical area drift and 2.54m north-south grid rotation drift across parcels, buildings, flyovers, and Three.js.
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <p className="font-mono text-xs font-bold text-[#D92B2B]">CADASTRAL PARCELS</p>
-            <CardTitle className="text-2xl">PARTIAL PUBLIC</CardTitle>
+            <p className="font-mono text-xs font-bold text-[#57554F]">ELEVATED 3D INFRASTRUCTURE</p>
+            <CardTitle className="text-2xl">26 VIADUCTS + MRT</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p className="font-bold">DOL LandsMaps Restricted / BMA North Only</p>
+            <p className="font-bold">Blue (13.5m) + Purple (21m) + Flyovers</p>
             <p className="text-[#57554F]">
-              BMA_PARCEL_01 exposes 589k north-BKK plots (13.735°N+); central CBD parcels require DOL license or interactive user tracing.
+              Real OSM bridge/layer alignments rendered as 3D decks, concrete piers, MRT Tao Poon interchange station concourse, and 7 bus stop shelters.
             </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Five-Neighborhood Empirical Coverage Matrix */}
+      {/* Six-Neighborhood Empirical Coverage Matrix */}
       <Card>
         <CardHeader>
           <CardTitle className="text-2xl">
-            FIVE-DISTRICT BANGKOK COVERAGE MATRIX (500 M RADIUS AUDIT)
+            BANGKOK DISTRICT COVERAGE MATRIX (500 M RADIUS EMPIRICAL AUDIT)
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
@@ -103,7 +180,7 @@ export function CoverageMapView() {
                 <tr
                   key={row.id}
                   className={
-                    row.id === "rama9-p4"
+                    row.id === "taopoon-p36"
                       ? "bg-[#D92B2B]/10 font-bold"
                       : "bg-[#FAF9F5]"
                   }
@@ -128,49 +205,6 @@ export function CoverageMapView() {
           </table>
         </CardContent>
       </Card>
-
-      {/* Street-Level & Imagery Sources */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-xl">STREET-LEVEL IMAGERY (ZERO-AUTH)</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex justify-between border-b border-[#0E0E0E]/30 pb-2">
-              <span className="font-bold">KartaView API 2.0 (Integrated Live)</span>
-              <Badge variant="pass">CC BY-SA 4.0 · NO KEY</Badge>
-            </div>
-            <p className="text-[#57554F]">
-              100+ street-level and 360° captures through Oct 2026 in Rama 9, Asok, Silom, and Ari. Queried live for every plot via <code>/api/kartaview</code>.
-            </p>
-            <div className="flex justify-between border-b border-[#0E0E0E]/30 pb-2 pt-2">
-              <span className="font-bold">Wikimedia Commons Geosearch</span>
-              <Badge variant="outline">CC BY-SA · 500+ FILES</Badge>
-            </div>
-            <div className="flex justify-between pb-1 pt-2">
-              <span className="font-bold">Google Street View / 3D Tiles</span>
-              <Badge variant="fail">TOS 3.2.3 BANS 3D/ML</Badge>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-xl">LEGAL BASELINE (DECEMBER 2026)</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p>
-              <strong>Active Law:</strong> Bangkok Comprehensive Plan <strong>B.E. 2556 (2013)</strong> remains legally binding for all BMA permit applications.
-            </p>
-            <p>
-              <strong>4th Revision Draft:</strong> Statutory 90-day exhibition ended <strong>9 Nov 2026</strong> (~5,000 petitions). Expected Royal Gazette enactment is late 2027 — included as a visual comparison overlay only.
-            </p>
-            <p>
-              <strong>Stacked Control Laws:</strong> Building Control Act B.E. 2522 + Ministerial Regs No. 55 & No. 33 (amended Nos. 42, 50, 69) + BMA Ordinance B.E. 2544 + NEQA EIA B.E. 2566.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
     </div>
   );
 }

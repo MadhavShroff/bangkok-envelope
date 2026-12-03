@@ -49,30 +49,36 @@ function createFloorClipCache(
     ? input.roadEdges.filter((re) => re.roadWidthM >= maxW - 0.1)
     : [];
 
-  const memo = new Map<
+  // Two-level memoization: insetMemo caches inward polygon offsets independently of 2:1 height cuts,
+  // so 20+ floors sharing an inset never recompute polygon offsetting!
+  const insetMemo = new Map<string, Vec2[][]>();
+  const sliceMemo = new Map<
     string,
     { polys: Vec2[][]; areaSqm: number; clippedBy2to1: boolean }
   >();
 
   return {
     get(baseKey, basePolys, extraInsetM, skyTopZ) {
-      // Compute exact 2:1 inward cut for each governing road at elevation skyTopZ
       const cuts = governingRoads.map((re) =>
         Math.max(0, skyTopZ / 2 - re.roadWidthM)
       );
       const maxCut = cuts.length > 0 ? Math.max(...cuts) : 0;
-      // Quantize key to 2cm so identical non-clipped floors hit cache 100% of the time!
       const qInset = Math.round(extraInsetM * 50);
       const qCut = Math.round(maxCut * 50);
-      const key = `${baseKey}|i:${qInset}|c:${qCut}`;
+      const sliceKey = `${baseKey}|i:${qInset}|c:${qCut}`;
 
-      const hit = memo.get(key);
+      const hit = sliceMemo.get(sliceKey);
       if (hit) return hit;
 
-      let polys =
-        extraInsetM > 0.02
-          ? offsetPolygons(basePolys, -extraInsetM)
-          : basePolys;
+      const insetKey = `${baseKey}|i:${qInset}`;
+      let polys = insetMemo.get(insetKey);
+      if (!polys) {
+        polys =
+          extraInsetM > 0.02
+            ? offsetPolygons(basePolys, -extraInsetM)
+            : basePolys;
+        insetMemo.set(insetKey, polys);
+      }
 
       let clippedBy2to1 = false;
       const preArea = polygonsArea(polys);
@@ -98,7 +104,7 @@ function createFloorClipCache(
         areaSqm: polygonsArea(polys),
         clippedBy2to1,
       };
-      memo.set(key, result);
+      sliceMemo.set(sliceKey, result);
       return result;
     },
   };

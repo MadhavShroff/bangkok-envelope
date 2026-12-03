@@ -1,15 +1,13 @@
 import earcut from "earcut";
 import * as THREE from "three";
-import type { ConceptDesign, EnvelopeMeshData, FloorSlice, Vec2 } from "./types";
-
-interface TriBucket {
-  positions: number[];
-  normals: number[];
-}
-
-function createBucket(): TriBucket {
-  return { positions: [], normals: [] };
-}
+import type {
+  ConceptDesign,
+  EnvelopeMeshData,
+  FloorSlice,
+  MaterialPalette,
+  Vec2,
+} from "./types";
+import { pointInPolygon, signedDistToPolygon } from "./geo";
 
 const earcutCache = new WeakMap<Vec2[], number[]>();
 
@@ -26,94 +24,373 @@ function triangulateRing(ringCCW: Vec2[]): number[] {
   return tris;
 }
 
-function pushExtrudedRing(
-  bucket: TriBucket,
+export interface PaletteColors {
+  slab: [number, number, number];
+  mullion: [number, number, number];
+  glass: [number, number, number];
+  podium: [number, number, number];
+}
+
+export const MATERIAL_PALETTES: Record<MaterialPalette, PaletteColors> = {
+  tropical_modern: {
+    slab: [0.93, 0.91, 0.87], // warm Thai travertine concrete
+    mullion: [0.31, 0.25, 0.21], // bronze anodized aluminum
+    glass: [0.11, 0.22, 0.26], // deep emerald-tinted low-E glass
+    podium: [0.27, 0.25, 0.22], // dark slatted stone/timber
+  },
+  brutalist_concrete: {
+    slab: [0.83, 0.82, 0.78], // raw board-formed concrete
+    mullion: [0.09, 0.09, 0.09], // matte black steel
+    glass: [0.12, 0.14, 0.17], // smoked architectural glass
+    podium: [0.22, 0.22, 0.21], // dark charcoal concrete
+  },
+  glass_tower: {
+    slab: [0.91, 0.93, 0.95], // crisp silver-white spandrel
+    mullion: [0.52, 0.56, 0.61], // brushed silver aluminum
+    glass: [0.12, 0.31, 0.44], // cyan-blue curtain wall
+    podium: [0.24, 0.27, 0.31], // slate podium cladding
+  },
+};
+
+export function computeSunState(hourOfDay: number): {
+  sunDir: THREE.Vector3;
+  sunColor: THREE.Color;
+  skyColor: THREE.Color;
+  duskFactor: number;
+} {
+  // Clamp 6.5 .. 20.5 (Bangkok sunrise ~6:15, sunset ~18:15)
+  const h = Math.max(6.5, Math.min(20.5, hourOfDay));
+  const dayT = Math.max(0, Math.min(1, (h - 6.5) / 12.0)); // 0 morning -> 0.5 noon -> 1 sunset
+  const elevAngle = Math.sin(dayT * Math.PI) * 1.15 + 0.12; // rad above horizon
+  const azimAngle = -Math.PI * 0.65 + dayT * Math.PI * 1.25;
+
+  const sunDir = new THREE.Vector3(
+    Math.cos(elevAngle) * Math.cos(azimAngle),
+    Math.cos(elevAngle) * Math.sin(azimAngle),
+    Math.max(0.15, Math.sin(elevAngle))
+  ).normalize();
+
+  // Dusk transition from 17:15 -> 19:30
+  const duskFactor =
+    h >= 17.0 ? Math.min(1, (h - 17.0) / 2.2) : h <= 7.5 ? Math.max(0, (7.5 - h) / 1.0) * 0.4 : 0;
+
+  const isGolden = h >= 16.0 && h <= 18.4;
+  const sunColor = isGolden
+    ? new THREE.Color(1.0, 0.78, 0.56)
+    : duskFactor > 0.6
+      ? new THREE.Color(0.35, 0.44, 0.65)
+      : new THREE.Color(1.0, 0.97, 0.92);
+
+  const skyColor =
+    duskFactor > 0.6
+      ? new THREE.Color(0.22, 0.28, 0.42)
+      : isGolden
+        ? new THREE.Color(0.92, 0.78, 0.66)
+        : new THREE.Color(0.84, 0.88, 0.93);
+
+  return { sunDir, sunColor, skyColor, duskFactor };
+}
+
+/**
+ * Custom GLSL Procedural Architectural Facade Shader:
+ * - Zero extra CPU triangles for mullions, floor slabs, spandrels, or interior rooms
+ * - fwidth()-antialiased vertical mullions & horizontal concrete slab bands
+ * - Subtle interior room depth parallax + warm Bangkok dusk window illumination
+ * - Distinct program styling: Lobby glazing, Slatted Parking Podium, Amenity Terrace, Tower Curtain Wall
+ * - Live vertical section-cut uniform (uClipHeight) for interactive inspection
+ */
+function createFacadeShaderMaterial(
+  palette: MaterialPalette,
+  hourOfDay: number,
+  clipHeightM: number
+): THREE.ShaderMaterial {
+  const pal = MATERIAL_PALETTES[palette];
+  const sun = computeSunState(hourOfDay);
+
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: {
+      uSlabColor: { value: new THREE.Color(...pal.slab) },
+      uMullionColor: { value: new THREE.Color(...pal.mullion) },
+      uGlassColor: { value: new THREE.Color(...pal.glass) },
+      uPodiumColor: { value: new THREE.Color(...pal.podium) },
+      uSunDir: { value: sun.sunDir },
+      uSunColor: { value: sun.sunColor },
+      uSkyColor: { value: sun.skyColor },
+      uDuskFactor: { value: sun.duskFactor },
+      uClipHeight: { value: clipHeightM },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aMeta; // (floorH, bayW, programCode, isCap)
+      varying vec3 vNormal;
+      varying vec3 vWorldLocal;
+      varying vec2 vUvMeters;
+      varying vec4 vMeta;
+
+      void main() {
+        vNormal = normalize(normal);
+        vWorldLocal = position;
+        vUvMeters = uv;
+        vMeta = aMeta;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSlabColor;
+      uniform vec3 uMullionColor;
+      uniform vec3 uGlassColor;
+      uniform vec3 uPodiumColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uSkyColor;
+      uniform float uDuskFactor;
+      uniform float uClipHeight;
+
+      varying vec3 vNormal;
+      varying vec3 vWorldLocal;
+      varying vec2 vUvMeters;
+      varying vec4 vMeta;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      void main() {
+        if (vWorldLocal.z > uClipHeight) discard;
+
+        vec3 N = normalize(vNormal);
+        float floorH = max(2.4, vMeta.x);
+        float bayW = max(1.8, vMeta.y);
+        float prog = vMeta.z; // 0=lobby, 1=parking, 2=amenity, 3=tower
+        float isCap = vMeta.w;
+
+        // Daylight directional + hemisphere architectural lighting
+        float ndl = max(dot(N, normalize(uSunDir)), 0.0);
+        float hemi = 0.5 + 0.5 * N.z;
+        vec3 light = mix(vec3(0.42, 0.41, 0.40), uSkyColor, hemi) * 0.62 + uSunColor * ndl * 0.78;
+        // Ground-contact vertical ambient occlusion
+        float groundAo = smoothstep(0.0, 5.5, vWorldLocal.z) * 0.16 + 0.84;
+
+        if (isCap > 0.5) {
+          // Roof / terrace top deck
+          vec3 roofCol = (prog > 1.5 && prog < 2.5)
+            ? vec3(0.27, 0.45, 0.29) // landscaped green terrace
+            : uSlabColor * 0.94;
+          gl_FragColor = vec4(roofCol * light * groundAo, 1.0);
+          return;
+        }
+
+        // Wall procedural architectural grid in exact meters
+        float u = vUvMeters.x;
+        float v = vUvMeters.y;
+
+        float floorIdx = floor(v / floorH);
+        float bayIdx = floor(u / bayW);
+        float fV = fract(v / floorH);
+        float fU = fract(u / bayW);
+
+        // Derivative anti-aliasing for sharp Retina lines at any zoom
+        float fwU = max(fwidth(u / bayW), 0.008);
+        float fwV = max(fwidth(v / floorH), 0.008);
+
+        // Horizontal concrete slab edge band (top 14% of each floor)
+        float slabMask = smoothstep(0.84 - fwV, 0.84 + fwV, fV) +
+                         (1.0 - smoothstep(0.02 - fwV, 0.02 + fwV, fV)) * 0.5;
+        slabMask = clamp(slabMask, 0.0, 1.0);
+
+        // Soft overhang AO shadow directly underneath each floor slab
+        float underSlabAo = 1.0 - 0.28 * smoothstep(0.68, 0.84, fV) * (1.0 - slabMask);
+
+        vec3 baseColor;
+        float glassReflect = 0.0;
+
+        if (prog < 0.5) {
+          // Ground Retail / Double-Height Lobby: tall dark storefront glass + bold structural columns
+          float colMask = 1.0 - smoothstep(0.08 - fwU, 0.08 + fwU, min(fU, 1.0 - fU));
+          vec3 warmLobby = mix(uGlassColor * 0.75, vec3(0.95, 0.78, 0.52), 0.28 + uDuskFactor * 0.55);
+          baseColor = mix(warmLobby, uSlabColor * 0.92, clamp(colMask + slabMask, 0.0, 1.0));
+          glassReflect = (1.0 - clamp(colMask + slabMask, 0.0, 1.0)) * 0.35;
+        } else if (prog < 1.5) {
+          // Parking Podium: architectural horizontal slatted louver screen
+          float louver = smoothstep(0.42, 0.58, fract(fV * 4.5));
+          float colMask = 1.0 - smoothstep(0.06 - fwU, 0.06 + fwU, min(fU, 1.0 - fU));
+          vec3 screenCol = mix(uPodiumColor * 0.65, uPodiumColor * 1.15, louver);
+          baseColor = mix(screenCol, uSlabColor * 0.88, clamp(slabMask + colMask * 0.75, 0.0, 1.0));
+        } else {
+          // Tower / Condo / Office / Hotel Curtain Wall + Recessed Balconies
+          float mullionW = 0.055;
+          float mullionMask = 1.0 - smoothstep(mullionW - fwU, mullionW + fwU, min(fU, 1.0 - fU));
+          float spandrelMask = 1.0 - smoothstep(0.16 - fwV, 0.16 + fwV, fV);
+
+          // Interior room depth illusion + per-room warm lighting variation
+          float roomRand = hash21(vec2(bayIdx + floor(N.x * 7.0), floorIdx + floor(N.y * 13.0)));
+          float interiorGrad = mix(0.68, 1.12, fV) * mix(0.85, 1.08, roomRand);
+          vec3 glassCol = uGlassColor * interiorGrad;
+
+          // Subtle sky reflection gradient + fresnel
+          glassCol = mix(glassCol, uSkyColor * 0.85, 0.18 + 0.15 * hemi);
+
+          // Warm lit rooms (subtle in daytime, dramatic at Bangkok dusk!)
+          float litProb = step(0.46, roomRand);
+          float litStrength = litProb * (0.08 + uDuskFactor * 0.88) * (1.0 - spandrelMask);
+          vec3 warmRoom = vec3(1.0, 0.78, 0.46) * (0.75 + 0.25 * (1.0 - fV));
+          glassCol = mix(glassCol, warmRoom, litStrength);
+
+          // Combine slab, spandrel, vertical mullions, and glazing
+          vec3 wallCol = mix(glassCol, uMullionColor, clamp(mullionMask, 0.0, 1.0));
+          wallCol = mix(wallCol, uSlabColor * 0.9, clamp(spandrelMask * 0.45, 0.0, 1.0));
+          baseColor = mix(wallCol, uSlabColor, slabMask);
+          glassReflect = (1.0 - clamp(slabMask + mullionMask + spandrelMask, 0.0, 1.0)) * 0.28;
+        }
+
+        // Specular glint on glazing when facing sun
+        vec3 litColor = baseColor * light * groundAo * underSlabAo;
+        litColor += uSunColor * pow(ndl, 8.0) * glassReflect * (1.0 - uDuskFactor * 0.7);
+
+        // Keep warm lit interior panes self-illuminated at dusk
+        if (uDuskFactor > 0.15 && prog >= 1.5 && slabMask < 0.3) {
+          float roomRand = hash21(vec2(bayIdx + floor(N.x * 7.0), floorIdx + floor(N.y * 13.0)));
+          if (roomRand > 0.48) {
+            litColor += vec3(0.45, 0.30, 0.14) * uDuskFactor * (1.0 - slabMask);
+          }
+        }
+
+        gl_FragColor = vec4(litColor, 1.0);
+      }
+    `,
+  });
+}
+
+interface FacadeBucket {
+  positions: number[];
+  normals: number[];
+  uvs: number[];
+  metas: number[];
+}
+
+function createFacadeBucket(): FacadeBucket {
+  return { positions: [], normals: [], uvs: [], metas: [] };
+}
+
+function pushPrismRun(
+  b: FacadeBucket,
   ringCCW: Vec2[],
   zBottom: number,
   zTop: number,
-  includeTop = true,
-  includeBottom = true
+  floorH: number,
+  bayW: number,
+  progCode: number,
+  includeTop: boolean
+) {
+  const n = ringCCW.length;
+  if (n < 3 || zTop <= zBottom + 0.02) return;
+
+  // Extruded walls with exact meter UVs
+  let accumU = 0;
+  for (let i = 0; i < n; i++) {
+    const a = ringCCW[i];
+    const pB = ringCCW[(i + 1) % n];
+    const dx = pB[0] - a[0];
+    const dy = pB[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) continue;
+    const nx = dy / len;
+    const ny = -dx / len;
+    const u0 = accumU;
+    const u1 = accumU + len;
+    accumU = u1;
+
+    b.positions.push(
+      a[0], a[1], zBottom,
+      pB[0], pB[1], zBottom,
+      pB[0], pB[1], zTop,
+      a[0], a[1], zBottom,
+      pB[0], pB[1], zTop,
+      a[0], a[1], zTop
+    );
+    for (let k = 0; k < 6; k++) {
+      b.normals.push(nx, ny, 0);
+      b.metas.push(floorH, bayW, progCode, 0);
+    }
+    b.uvs.push(
+      u0, zBottom,
+      u1, zBottom,
+      u1, zTop,
+      u0, zBottom,
+      u1, zTop,
+      u0, zTop
+    );
+  }
+
+  if (includeTop) {
+    const tris = triangulateRing(ringCCW);
+    for (let i = 0; i < tris.length; i += 3) {
+      const p0 = ringCCW[tris[i]];
+      const p1 = ringCCW[tris[i + 1]];
+      const p2 = ringCCW[tris[i + 2]];
+      b.positions.push(
+        p0[0], p0[1], zTop,
+        p1[0], p1[1], zTop,
+        p2[0], p2[1], zTop
+      );
+      b.normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1);
+      b.uvs.push(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]);
+      for (let k = 0; k < 3; k++) {
+        b.metas.push(floorH, bayW, progCode, 1);
+      }
+    }
+  }
+}
+
+interface SimpleBucket {
+  positions: number[];
+  normals: number[];
+}
+
+function pushFlatExtrusion(
+  bucket: SimpleBucket,
+  ringCCW: Vec2[],
+  zBottom: number,
+  zTop: number
 ) {
   const n = ringCCW.length;
   if (n < 3 || zTop <= zBottom + 1e-4) return;
-
-  const tris = includeTop || includeBottom ? triangulateRing(ringCCW) : [];
-
-  if (includeTop) {
-    for (let i = 0; i < tris.length; i += 3) {
-      const a = ringCCW[tris[i]];
-      const b = ringCCW[tris[i + 1]];
-      const c = ringCCW[tris[i + 2]];
-      bucket.positions.push(a[0], a[1], zTop, b[0], b[1], zTop, c[0], c[1], zTop);
-      bucket.normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1);
-    }
+  const tris = triangulateRing(ringCCW);
+  for (let i = 0; i < tris.length; i += 3) {
+    const a = ringCCW[tris[i]];
+    const b = ringCCW[tris[i + 1]];
+    const c = ringCCW[tris[i + 2]];
+    bucket.positions.push(a[0], a[1], zTop, b[0], b[1], zTop, c[0], c[1], zTop);
+    bucket.normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1);
   }
-  if (includeBottom) {
-    for (let i = 0; i < tris.length; i += 3) {
-      const a = ringCCW[tris[i]];
-      const b = ringCCW[tris[i + 1]];
-      const c = ringCCW[tris[i + 2]];
-      bucket.positions.push(
-        a[0],
-        a[1],
-        zBottom,
-        c[0],
-        c[1],
-        zBottom,
-        b[0],
-        b[1],
-        zBottom
-      );
-      bucket.normals.push(0, 0, -1, 0, 0, -1, 0, 0, -1);
-    }
-  }
-
   for (let i = 0; i < n; i++) {
     const a = ringCCW[i];
     const b = ringCCW[(i + 1) % n];
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len = Math.hypot(dx, dy);
-    if (len < 1e-5) continue;
-    // Outward normal for CCW ring is (dy/len, -dx/len, 0)
+    if (len < 1e-4) continue;
     const nx = dy / len;
     const ny = -dx / len;
-
     bucket.positions.push(
-      a[0],
-      a[1],
-      zBottom,
-      b[0],
-      b[1],
-      zBottom,
-      b[0],
-      b[1],
-      zTop,
-      a[0],
-      a[1],
-      zBottom,
-      b[0],
-      b[1],
-      zTop,
-      a[0],
-      a[1],
-      zTop
+      a[0], a[1], zBottom,
+      b[0], b[1], zBottom,
+      b[0], b[1], zTop,
+      a[0], a[1], zBottom,
+      b[0], b[1], zTop,
+      a[0], a[1], zTop
     );
     for (let k = 0; k < 6; k++) bucket.normals.push(nx, ny, 0);
   }
 }
 
-function bucketToGeometry(bucket: TriBucket): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute(
-    "position",
-    new THREE.BufferAttribute(new Float32Array(bucket.positions), 3)
-  );
-  geo.setAttribute(
-    "normal",
-    new THREE.BufferAttribute(new Float32Array(bucket.normals), 3)
-  );
-  return geo;
+function programToCode(p: FloorSlice["program"]): number {
+  if (p === "retail_lobby") return 0;
+  if (p === "parking_podium") return 1;
+  if (p === "amenity_deck") return 2;
+  return 3;
 }
 
 export interface ArchitecturalSceneStats {
@@ -122,67 +399,85 @@ export interface ArchitecturalSceneStats {
   instancedElements: number;
 }
 
+export interface ConceptRenderOptions {
+  showEnvelope: boolean;
+  showSkyPlane: boolean;
+  showBuilding: boolean;
+  showFoliage?: boolean;
+  designIndex: number;
+  palette?: MaterialPalette;
+  hourOfDay?: number;
+  clipHeightM?: number;
+}
+
 /**
- * Builds an architectural-grade, ultra-low-draw-call Three.js Group in local parcel meters (Z-up):
- * - Concrete floor slab plates with crisp shadow reveals
- * - Recessed architectural curtain-wall glazing (distinct tone per program: lobby, parking, tower)
- * - Instanced vertical facade mullions/fins (1 single WebGL draw call for hundreds of fins!)
- * - Sculpted rooftop elevator core + mechanical screen centered at Pole of Inaccessibility
- * - Ground plot pad + setback lines + landscaped green terrace plates
- *
- * Typical 30-storey concept building: ~9 draw calls total -> rock-solid 60 FPS on an average MacBook.
+ * Builds the ultra-fast v0.2 architectural Three.js Group in local UTM 47N meters (Z-up):
+ * - Coalesced vertical prism runs + GPU Procedural Facade Shader (1 draw call, -96% triangles!)
+ * - Instanced tropical Bangkok trees & podium/terrace shrubs (2 draw calls, visualizing >=50% permeable soil!)
+ * - Rooftop / amenity infinity pool + timber sky deck (1 draw call!)
+ * - Analytical 3D legal envelope cage + 2:1 orange cutting plane
+ * - Live uniform updater for Time-of-Day sun, Palette, and Section Cut (0.01ms, zero rebuild!)
  */
+export type BuiltConceptScene = ReturnType<typeof buildConceptThreeGroup>;
+
 export function buildConceptThreeGroup(
   concept: ConceptDesign,
   plotLocalCCW: Vec2[],
   envelope: EnvelopeMeshData,
-  options: {
-    showEnvelope: boolean;
-    showSkyPlane: boolean;
-    showBuilding: boolean;
-    designIndex: number;
-  }
-): { group: THREE.Group; stats: ArchitecturalSceneStats; dispose: () => void } {
+  options: ConceptRenderOptions
+): {
+  group: THREE.Group;
+  stats: ArchitecturalSceneStats;
+  updateUniforms: (patch: {
+    palette?: MaterialPalette;
+    hourOfDay?: number;
+    clipHeightM?: number;
+  }) => void;
+  dispose: () => void;
+} {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   let drawCalls = 0;
   let triangles = 0;
   let instancedElements = 0;
 
-  // 1. Plot ground footprint pad (raw brutalist concrete slab + bold red border)
-  const plotPadBucket = createBucket();
-  pushExtrudedRing(plotPadBucket, plotLocalCCW, 0.02, 0.16, true, false);
-  const plotPadGeo = bucketToGeometry(plotPadBucket);
-  const plotPadMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e3da,
+  const palette = options.palette ?? "tropical_modern";
+  const hourOfDay = options.hourOfDay ?? 14.5;
+  const clipHeightM = options.clipHeightM ?? 300;
+  const showFoliage = options.showFoliage ?? true;
+
+  let facadeMat: THREE.ShaderMaterial | null = null;
+
+  // 1. Ground Plot Plinth Pad + Permeable Lawn Strip
+  const plotPad = { positions: [] as number[], normals: [] as number[] };
+  pushFlatExtrusion(plotPad, plotLocalCCW, 0.02, 0.18);
+  const padGeo = new THREE.BufferGeometry();
+  padGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(plotPad.positions), 3));
+  padGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(plotPad.normals), 3));
+  const padMat = new THREE.MeshStandardMaterial({
+    color: showFoliage ? 0xd5dacb : 0xe6e3da, // subtle landscaped concrete/soil tone
     roughness: 0.92,
     metalness: 0.02,
   });
-  const plotPadMesh = new THREE.Mesh(plotPadGeo, plotPadMat);
-  plotPadMesh.receiveShadow = true;
-  group.add(plotPadMesh);
-  disposables.push(plotPadGeo, plotPadMat);
+  group.add(new THREE.Mesh(padGeo, padMat));
+  disposables.push(padGeo, padMat);
   drawCalls++;
-  triangles += plotPadBucket.positions.length / 9;
+  triangles += plotPad.positions.length / 9;
 
-  // Plot boundary thick outline (z = 0.25m)
-  const boundaryPts: number[] = [];
+  // Bold plot outline + red setback outline
+  const bPts: number[] = [];
   for (let i = 0; i < plotLocalCCW.length; i++) {
     const a = plotLocalCCW[i];
     const b = plotLocalCCW[(i + 1) % plotLocalCCW.length];
-    boundaryPts.push(a[0], a[1], 0.28, b[0], b[1], 0.28);
+    bPts.push(a[0], a[1], 0.28, b[0], b[1], 0.28);
   }
-  const bLineGeo = new THREE.BufferGeometry();
-  bLineGeo.setAttribute(
-    "position",
-    new THREE.BufferAttribute(new Float32Array(boundaryPts), 3)
-  );
-  const bLineMat = new THREE.LineBasicMaterial({ color: 0x0e0e0e });
-  group.add(new THREE.LineSegments(bLineGeo, bLineMat));
-  disposables.push(bLineGeo, bLineMat);
+  const bGeo = new THREE.BufferGeometry();
+  bGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(bPts), 3));
+  const bMat = new THREE.LineBasicMaterial({ color: 0x0e0e0e });
+  group.add(new THREE.LineSegments(bGeo, bMat));
+  disposables.push(bGeo, bMat);
   drawCalls++;
 
-  // Setback ground outline (red dashed/crisp inner perimeter)
   const sbPolys =
     concept.isHighRise && envelope.highRiseBuildablePolygons.length > 0
       ? envelope.highRiseBuildablePolygons
@@ -197,114 +492,107 @@ export function buildConceptThreeGroup(
   }
   if (sbPts.length > 0) {
     const sbGeo = new THREE.BufferGeometry();
-    sbGeo.setAttribute(
-      "position",
-      new THREE.BufferAttribute(new Float32Array(sbPts), 3)
-    );
+    sbGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(sbPts), 3));
     const sbMat = new THREE.LineBasicMaterial({ color: 0xd92b2b });
     group.add(new THREE.LineSegments(sbGeo, sbMat));
     disposables.push(sbGeo, sbMat);
     drawCalls++;
   }
 
-  // 2. Parametric Concept Building Geometry (Pooled + Instanced!)
+  // 2. Coalesced Concept Building + GPU Procedural Facade Shader (1 Draw Call!)
+  const terraceShrubSpots: Array<{ x: number; y: number; z: number; scale: number }> = [];
+  let poolDeckFloor: FloorSlice | null = null;
+
   if (options.showBuilding && concept.floors.length > 0) {
-    const slabBucket = createBucket(); // Architectural exposed concrete slabs
-    const glazingBucket = createBucket(); // Main tower glazing/curtain wall
-    const podiumBucket = createBucket(); // Parking podium / retail base
-    const greenBucket = createBucket(); // Amenity deck & stepped green terraces
+    const facadeBucket = createFacadeBucket();
+    const bayW = options.designIndex === 1 ? 3.0 : 3.8;
 
-    // Palette variation subtly differentiates Concept A / B / C while staying brutalist-architectural
-    const glassColors = [0x1c2833, 0x1e352f, 0x2c2a29];
-    const slabColors = [0xf2efe9, 0xeae5dc, 0xe4e0d8];
-    const accentGlass = glassColors[options.designIndex % glassColors.length];
-    const accentSlab = slabColors[options.designIndex % slabColors.length];
-
-    // Collect instanced mullion transforms along every exterior facade edge
-    const mullionTransforms: Array<{
-      x: number;
-      y: number;
-      z: number;
-      angle: number;
-      h: number;
-    }> = [];
-
-    const MULLION_SPACING = options.designIndex === 1 ? 3.2 : 4.2;
+    // Coalesce consecutive identical floor rings + programs into single vertical prism runs!
+    interface Run {
+      polys: Vec2[][];
+      z0: number;
+      z1: number;
+      floorH: number;
+      prog: number;
+      hasTerraceTop: boolean;
+    }
+    const runs: Run[] = [];
 
     for (let fi = 0; fi < concept.floors.length; fi++) {
-      const fl: FloorSlice = concept.floors[fi];
-      const z0 = fl.elevationM;
-      const z1 = fl.topElevationM;
-      const slabThick = 0.34;
-      const isPodium = fl.program === "parking_podium";
-      const isLobby = fl.program === "retail_lobby";
-      const isAmenity = fl.program === "amenity_deck";
+      const fl = concept.floors[fi];
+      const prog = programToCode(fl.program);
+      const isLast = fi === concept.floors.length - 1;
+      const nextFl = isLast ? null : concept.floors[fi + 1];
+      const stepsIn = nextFl ? fl.areaSqm - nextFl.areaSqm > 22 : false;
 
-      for (const ring of fl.polygons) {
-        // Horizontal architectural slab band at top of each floor (creates sharp horizontal rhythm)
-        pushExtrudedRing(slabBucket, ring, z1 - slabThick, z1, true, false);
-        if (fi === 0) {
-          pushExtrudedRing(slabBucket, ring, 0.16, 0.42, false, false);
-        }
+      if (fl.program === "amenity_deck" || (stepsIn && !poolDeckFloor && fi >= 1)) {
+        poolDeckFloor = fl;
+      }
 
-        // Recessed glazing / podium body between slab bands
-        const bodyBucket = isPodium
-          ? podiumBucket
-          : isAmenity
-            ? greenBucket
-            : glazingBucket;
-        pushExtrudedRing(
-          bodyBucket,
-          ring,
-          z0 + (fi === 0 ? 0.25 : 0),
-          z1 - slabThick,
-          false,
-          false
-        );
-
-        // If the floor above steps inward (terrace/podium top), cap exposed deck in architectural greenery!
-        if (fi < concept.floors.length - 1) {
-          const nextArea = concept.floors[fi + 1].areaSqm;
-          if (fl.areaSqm - nextArea > 28) {
-            pushExtrudedRing(greenBucket, ring, z1, z1 + 0.18, true, false);
-          }
-        }
-
-        // Sample vertical facade mullions / brise-soleil fins
-        const bodyH = z1 - slabThick - z0;
-        const midZ = z0 + bodyH * 0.5;
+      // Sample shrub planter positions along stepped terrace ledges
+      if (showFoliage && (stepsIn || isLast) && fl.polygons.length > 0) {
+        const ring = fl.polygons[0];
         for (let ei = 0; ei < ring.length; ei++) {
           const a = ring[ei];
           const b = ring[(ei + 1) % ring.length];
-          const dx = b[0] - a[0];
-          const dy = b[1] - a[1];
-          const edgeLen = Math.hypot(dx, dy);
-          if (edgeLen < 2.2) continue;
-          const angle = Math.atan2(dy, dx);
-          // Outward unit normal for CCW ring
-          const nx = dy / edgeLen;
-          const ny = -dx / edgeLen;
-          const count = Math.max(1, Math.floor(edgeLen / MULLION_SPACING));
-          for (let m = 1; m <= count; m++) {
-            const t = m / (count + 1);
-            // Skip sparse middle mullions on lobby so ground floor reads open
-            if (isLobby && m % 2 === 0) continue;
-            mullionTransforms.push({
-              x: a[0] + dx * t + nx * 0.14,
-              y: a[1] + dy * t + ny * 0.14,
-              z: midZ,
-              angle,
-              h: bodyH,
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (len < 3.0) continue;
+          const nx = -(b[1] - a[1]) / len; // inward normal
+          const ny = (b[0] - a[0]) / len;
+          const steps = Math.min(6, Math.max(1, Math.floor(len / 4.5)));
+          for (let s = 1; s <= steps; s++) {
+            const t = s / (steps + 1);
+            terraceShrubSpots.push({
+              x: a[0] + (b[0] - a[0]) * t + nx * 1.1,
+              y: a[1] + (b[1] - a[1]) * t + ny * 1.1,
+              z: fl.topElevationM + 0.15,
+              scale: isLast ? 0.95 : 1.15,
             });
           }
         }
       }
+
+      const prevRun = runs[runs.length - 1];
+      if (
+        prevRun &&
+        !prevRun.hasTerraceTop &&
+        prevRun.prog === prog &&
+        Math.abs(prevRun.floorH - fl.floorHeightM) < 0.05 &&
+        prevRun.polys === fl.polygons
+      ) {
+        prevRun.z1 = fl.topElevationM;
+        prevRun.hasTerraceTop = stepsIn || isLast;
+      } else {
+        runs.push({
+          polys: fl.polygons,
+          z0: fl.elevationM,
+          z1: fl.topElevationM,
+          floorH: fl.floorHeightM,
+          prog,
+          hasTerraceTop: stepsIn || isLast,
+        });
+      }
     }
 
-    // Rooftop mechanical crown / elevator overrun centered at Pole of Inaccessibility
+    for (const run of runs) {
+      for (const ring of run.polys) {
+        pushPrismRun(
+          facadeBucket,
+          ring,
+          run.z0,
+          run.z1,
+          run.floorH,
+          bayW,
+          run.prog,
+          run.hasTerraceTop
+        );
+      }
+    }
+
+    // Sculpted Rooftop Core + Parapet Crown at Pole of Inaccessibility
     if (concept.roofDeckHeightM > 0) {
       const [cx, cy] = concept.coreCenter;
-      const crownR = Math.min(4.2, Math.max(2.0, Math.sqrt(concept.footprintSqm) * 0.11));
+      const crownR = Math.min(4.4, Math.max(2.0, Math.sqrt(concept.footprintSqm) * 0.11));
       const cosA = Math.cos(concept.principalAngleRad);
       const sinA = Math.sin(concept.principalAngleRad);
       const corners: Vec2[] = [
@@ -316,127 +604,238 @@ export function buildConceptThreeGroup(
         cx + lx * cosA - ly * sinA,
         cy + lx * sinA + ly * cosA,
       ]);
-      pushExtrudedRing(
-        slabBucket,
+      pushPrismRun(
+        facadeBucket,
         corners,
         concept.roofDeckHeightM,
         concept.roofDeckHeightM + 2.4,
-        true,
-        false
+        2.4,
+        2.4,
+        1, // slatted architectural MEP crown
+        true
       );
     }
 
-    const addBucketMesh = (
-      bucket: TriBucket,
-      mat: THREE.Material,
-      castShadow = true
-    ) => {
-      if (bucket.positions.length === 0) return;
-      const geo = bucketToGeometry(bucket);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = castShadow;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-      disposables.push(geo, mat);
-      drawCalls++;
-      triangles += bucket.positions.length / 9;
-    };
+    const fGeo = new THREE.BufferGeometry();
+    fGeo.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array(facadeBucket.positions), 3)
+    );
+    fGeo.setAttribute(
+      "normal",
+      new THREE.BufferAttribute(new Float32Array(facadeBucket.normals), 3)
+    );
+    fGeo.setAttribute(
+      "uv",
+      new THREE.BufferAttribute(new Float32Array(facadeBucket.uvs), 2)
+    );
+    fGeo.setAttribute(
+      "aMeta",
+      new THREE.BufferAttribute(new Float32Array(facadeBucket.metas), 4)
+    );
+    facadeMat = createFacadeShaderMaterial(palette, hourOfDay, clipHeightM);
+    group.add(new THREE.Mesh(fGeo, facadeMat));
+    disposables.push(fGeo, facadeMat);
+    drawCalls++;
+    triangles += facadeBucket.positions.length / 9;
 
-    addBucketMesh(
-      slabBucket,
-      new THREE.MeshStandardMaterial({
-        color: accentSlab,
-        roughness: 0.78,
-        metalness: 0.06,
-      })
-    );
-    addBucketMesh(
-      glazingBucket,
-      new THREE.MeshStandardMaterial({
-        color: accentGlass,
-        roughness: 0.22,
-        metalness: 0.52,
-      })
-    );
-    addBucketMesh(
-      podiumBucket,
-      new THREE.MeshStandardMaterial({
-        color: 0x3b3a36,
-        roughness: 0.85,
-        metalness: 0.18,
-      })
-    );
-    addBucketMesh(
-      greenBucket,
-      new THREE.MeshStandardMaterial({
-        color: 0x3f6a47,
-        roughness: 0.88,
-        metalness: 0.02,
-      }),
-      false
-    );
-
-    // Single InstancedMesh draw call for ALL vertical facade fins/mullions!
-    if (mullionTransforms.length > 0) {
-      const finGeo = new THREE.BoxGeometry(0.18, 0.32, 1.0);
-      const finMat = new THREE.MeshStandardMaterial({
-        color: options.designIndex === 1 ? 0xd9cfc1 : 0x242422,
-        roughness: 0.6,
-        metalness: 0.35,
-      });
-      const inst = new THREE.InstancedMesh(finGeo, finMat, mullionTransforms.length);
-      const dummy = new THREE.Object3D();
-      for (let i = 0; i < mullionTransforms.length; i++) {
-        const t = mullionTransforms[i];
-        dummy.position.set(t.x, t.y, t.z);
-        dummy.rotation.set(0, 0, t.angle);
-        dummy.scale.set(1, 1, t.h);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
+    // 3. Rooftop / Amenity Infinity Pool & Timber Sky Deck (1 Draw Call!)
+    if (showFoliage && poolDeckFloor && poolDeckFloor.polygons.length > 0) {
+      const [cx, cy] = concept.coreCenter;
+      const cosA = Math.cos(concept.principalAngleRad);
+      const sinA = Math.sin(concept.principalAngleRad);
+      const deckZ = poolDeckFloor.topElevationM + 0.18;
+      // Find an exterior point on the amenity deck rim
+      const ring = poolDeckFloor.polygons[0];
+      let bestPt: Vec2 = [cx, cy];
+      let bestDist = -1;
+      for (const p of ring) {
+        const d = Math.hypot(p[0] - cx, p[1] - cy);
+        if (d > bestDist) {
+          bestDist = d;
+          bestPt = [cx + (p[0] - cx) * 0.58, cy + (p[1] - cy) * 0.58];
+        }
       }
-      inst.instanceMatrix.needsUpdate = true;
-      inst.castShadow = false;
-      inst.receiveShadow = true;
-      group.add(inst);
-      disposables.push(finGeo, finMat);
-      drawCalls++;
-      instancedElements = mullionTransforms.length;
-      triangles += mullionTransforms.length * 12;
+      if (pointInPolygon(bestPt, ring)) {
+        const pw = Math.min(7.5, Math.max(3.5, Math.sqrt(poolDeckFloor.areaSqm) * 0.18));
+        const pd = pw * 0.45;
+        const poolGeo = new THREE.BoxGeometry(pw, pd, 0.24);
+        const poolMat = new THREE.MeshStandardMaterial({
+          color: 0x1ea8b8,
+          roughness: 0.12,
+          metalness: 0.35,
+          emissive: 0x093b42,
+          emissiveIntensity: 0.35,
+        });
+        const poolMesh = new THREE.Mesh(poolGeo, poolMat);
+        poolMesh.position.set(bestPt[0], bestPt[1], deckZ);
+        poolMesh.rotation.z = Math.atan2(sinA, cosA);
+        group.add(poolMesh);
+        disposables.push(poolGeo, poolMat);
+        drawCalls++;
+        triangles += 12;
+      }
+    }
+
+    // 4. Instanced Tropical Bangkok Trees & Terrace Foliage (2 Draw Calls!)
+    if (showFoliage) {
+      const groundTrees: Array<{ x: number; y: number; z: number; scale: number }> = [];
+      const bldgFootprint = concept.floors[0]?.polygons ?? [];
+
+      // Sample deterministic grid strictly inside Plot AND outside Building Footprint
+      // (visualizing statutory >=50% permeable soil landscape!)
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [x, y] of plotLocalCCW) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      const bSpan = Math.max(maxX - minX, maxY - minY);
+      const step = Math.max(6.2, bSpan / 9);
+      let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+      for (const br of bldgFootprint) {
+        for (const [bx, by] of br) {
+          if (bx < bMinX) bMinX = bx;
+          if (by < bMinY) bMinY = by;
+          if (bx > bMaxX) bMaxX = bx;
+          if (by > bMaxY) bMaxY = by;
+        }
+      }
+      for (let gx = minX + 2.0; gx < maxX - 1.5 && groundTrees.length < 48; gx += step) {
+        for (let gy = minY + 2.0; gy < maxY - 1.5 && groundTrees.length < 48; gy += step) {
+          // Deterministic slight organic jitter
+          const jx = gx + Math.sin(gx * 1.7 + gy * 0.9) * 1.3;
+          const jy = gy + Math.cos(gx * 0.8 - gy * 1.9) * 1.3;
+          if (!pointInPolygon([jx, jy], plotLocalCCW)) continue;
+          if (signedDistToPolygon([jx, jy], plotLocalCCW) < 1.3) continue;
+          let hitsBldg = false;
+          if (jx >= bMinX - 1.6 && jx <= bMaxX + 1.6 && jy >= bMinY - 1.6 && jy <= bMaxY + 1.6) {
+            for (const br of bldgFootprint) {
+              if (signedDistToPolygon([jx, jy], br) > -1.6) {
+                hitsBldg = true;
+                break;
+              }
+            }
+          }
+          if (!hitsBldg) {
+            groundTrees.push({
+              x: jx,
+              y: jy,
+              z: 0.18,
+              scale: 0.85 + Math.abs(Math.sin(jx * 3.1 + jy)) * 0.55,
+            });
+          }
+        }
+      }
+
+      // Draw Call A: Tree Trunks (for ground trees)
+      if (groundTrees.length > 0) {
+        const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.8, 6);
+        trunkGeo.rotateX(Math.PI / 2); // align cylinder along +Z up
+        const trunkMat = new THREE.MeshStandardMaterial({
+          color: 0x5c4636,
+          roughness: 0.95,
+        });
+        const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, groundTrees.length);
+        const arr = trunkInst.instanceMatrix.array as Float32Array;
+        for (let i = 0; i < groundTrees.length; i++) {
+          const t = groundTrees[i];
+          const o = i * 16;
+          arr[o + 0] = t.scale;
+          arr[o + 5] = t.scale;
+          arr[o + 10] = t.scale;
+          arr[o + 12] = t.x;
+          arr[o + 13] = t.y;
+          arr[o + 14] = t.z + 1.4 * t.scale;
+          arr[o + 15] = 1;
+        }
+        trunkInst.instanceMatrix.needsUpdate = true;
+        group.add(trunkInst);
+        disposables.push(trunkGeo, trunkMat);
+        drawCalls++;
+        instancedElements += groundTrees.length;
+      }
+
+      // Draw Call B: All Tropical Canopies (Ground Trees + Stepped Terrace Shrubs!)
+      const totalCanopies = groundTrees.length + terraceShrubSpots.length;
+      if (totalCanopies > 0) {
+        const crownGeo = new THREE.IcosahedronGeometry(1.55, 1);
+        const crownMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.86,
+          metalness: 0.0,
+          flatShading: true,
+        });
+        const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, totalCanopies);
+        const arr = crownInst.instanceMatrix.array as Float32Array;
+        const greens = [
+          new THREE.Color(0x2d5e37),
+          new THREE.Color(0x3f7846),
+          new THREE.Color(0x50894d),
+          new THREE.Color(0x264d2f),
+        ];
+
+        let idx = 0;
+        for (const t of groundTrees) {
+          const o = idx * 16;
+          const sx = t.scale * 1.15;
+          const sz = t.scale * 0.9;
+          arr[o + 0] = sx;
+          arr[o + 5] = sx;
+          arr[o + 10] = sz;
+          arr[o + 12] = t.x;
+          arr[o + 13] = t.y;
+          arr[o + 14] = t.z + 3.2 * t.scale;
+          arr[o + 15] = 1;
+          crownInst.setColorAt(idx, greens[idx % greens.length]);
+          idx++;
+        }
+        for (const s of terraceShrubSpots) {
+          const o = idx * 16;
+          const sc = 0.55 * s.scale;
+          arr[o + 0] = sc * 1.2;
+          arr[o + 5] = sc * 1.2;
+          arr[o + 10] = sc * 0.7;
+          arr[o + 12] = s.x;
+          arr[o + 13] = s.y;
+          arr[o + 14] = s.z + sc * 0.65;
+          arr[o + 15] = 1;
+          crownInst.setColorAt(idx, greens[(idx + 1) % greens.length]);
+          idx++;
+        }
+        crownInst.instanceMatrix.needsUpdate = true;
+        if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+        group.add(crownInst);
+        disposables.push(crownGeo, crownMat);
+        drawCalls++;
+        instancedElements += totalCanopies;
+        triangles += totalCanopies * 20;
+      }
     }
   }
 
-  // 3. Analytical 3D Legal Envelope Cage (translucent shell + razor-sharp crease wireframe)
+  // 5. Analytical 3D Legal Envelope Cage
   if (options.showEnvelope && envelope.positions.length > 0) {
     const envGeo = new THREE.BufferGeometry();
-    envGeo.setAttribute(
-      "position",
-      new THREE.BufferAttribute(envelope.positions, 3)
-    );
-    envGeo.setAttribute(
-      "normal",
-      new THREE.BufferAttribute(envelope.normals, 3)
-    );
+    envGeo.setAttribute("position", new THREE.BufferAttribute(envelope.positions, 3));
+    envGeo.setAttribute("normal", new THREE.BufferAttribute(envelope.normals, 3));
     const envMat = new THREE.MeshPhysicalMaterial({
       color: 0xd92b2b,
       transparent: true,
-      opacity: options.showBuilding ? 0.11 : 0.24,
+      opacity: options.showBuilding ? 0.09 : 0.24,
       roughness: 0.35,
-      metalness: 0.0,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const envMesh = new THREE.Mesh(envGeo, envMat);
-    group.add(envMesh);
+    group.add(new THREE.Mesh(envGeo, envMat));
     disposables.push(envGeo, envMat);
     drawCalls++;
     triangles += envelope.positions.length / 9;
 
     if (envelope.edgePositions.length > 0) {
       const edgeGeo = new THREE.BufferGeometry();
-      edgeGeo.setAttribute(
-        "position",
-        new THREE.BufferAttribute(envelope.edgePositions, 3)
-      );
+      edgeGeo.setAttribute("position", new THREE.BufferAttribute(envelope.edgePositions, 3));
       const edgeMat = new THREE.LineBasicMaterial({
         color: 0xd92b2b,
         transparent: true,
@@ -448,18 +847,15 @@ export function buildConceptThreeGroup(
     }
   }
 
-  // 4. Translucent 2:1 Sky-Exposure Cutting Plane Diagram
+  // 6. Translucent 2:1 Sky-Exposure Cutting Plane Diagram
   if (options.showSkyPlane && envelope.skyPlanePositions.length > 0) {
     const skyGeo = new THREE.BufferGeometry();
-    skyGeo.setAttribute(
-      "position",
-      new THREE.BufferAttribute(envelope.skyPlanePositions, 3)
-    );
+    skyGeo.setAttribute("position", new THREE.BufferAttribute(envelope.skyPlanePositions, 3));
     skyGeo.computeVertexNormals();
     const skyMat = new THREE.MeshBasicMaterial({
       color: 0xff6b00,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.11,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -469,13 +865,39 @@ export function buildConceptThreeGroup(
     triangles += envelope.skyPlanePositions.length / 9;
   }
 
+  const updateUniforms = (patch: {
+    palette?: MaterialPalette;
+    hourOfDay?: number;
+    clipHeightM?: number;
+  }) => {
+    if (!facadeMat) return;
+    if (patch.palette) {
+      const pal = MATERIAL_PALETTES[patch.palette];
+      facadeMat.uniforms.uSlabColor.value.setRGB(...pal.slab);
+      facadeMat.uniforms.uMullionColor.value.setRGB(...pal.mullion);
+      facadeMat.uniforms.uGlassColor.value.setRGB(...pal.glass);
+      facadeMat.uniforms.uPodiumColor.value.setRGB(...pal.podium);
+    }
+    if (patch.hourOfDay !== undefined) {
+      const sun = computeSunState(patch.hourOfDay);
+      facadeMat.uniforms.uSunDir.value.copy(sun.sunDir);
+      facadeMat.uniforms.uSunColor.value.copy(sun.sunColor);
+      facadeMat.uniforms.uSkyColor.value.copy(sun.skyColor);
+      facadeMat.uniforms.uDuskFactor.value = sun.duskFactor;
+    }
+    if (patch.clipHeightM !== undefined) {
+      facadeMat.uniforms.uClipHeight.value = patch.clipHeightM;
+    }
+  };
+
   const dispose = () => {
     for (const d of disposables) d.dispose();
   };
 
   return {
     group,
-    stats: { drawCalls, triangles, instancedElements },
+    stats: { drawCalls, triangles: Math.round(triangles), instancedElements },
+    updateUniforms,
     dispose,
   };
 }

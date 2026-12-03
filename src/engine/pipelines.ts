@@ -9,6 +9,7 @@ import type {
 import {
   edgeInwardNormal,
   ensureCCW,
+  lngLatToAnchoredUtm,
   lngLatToLocalMeters,
   localMetersToLngLat,
   polygonCentroidLngLat,
@@ -31,13 +32,19 @@ export type PipelineId =
 
 export function prepareLocalPlot(input: PlotInput) {
   const originLngLat = polygonCentroidLngLat(input.polygonLngLat);
-  const rawLocal = input.polygonLngLat.map((p) =>
-    lngLatToLocalMeters(p, originLngLat)
-  );
+  const plotCenterLocal = lngLatToAnchoredUtm(originLngLat);
+  const rawAnchored = input.polygonLngLat.map((p) => lngLatToAnchoredUtm(p));
+  const rawLocal = rawAnchored.map<[number, number]>(([x, y]) => [
+    x - plotCenterLocal[0],
+    y - plotCenterLocal[1],
+  ]);
   const { ring: plotLocal, reversed } = ensureCCW(rawLocal);
+  const plotAnchoredUtm: [number, number][] = plotLocal.map(([x, y]) => [
+    x + plotCenterLocal[0],
+    y + plotCenterLocal[1],
+  ]);
   const n = plotLocal.length;
 
-  // Remap road edge indices if ring was reversed from CW -> CCW
   const mappedInput: PlotInput = reversed
     ? {
         ...input,
@@ -48,20 +55,21 @@ export function prepareLocalPlot(input: PlotInput) {
       }
     : input;
 
-  return { originLngLat, plotLocal, mappedInput };
+  return { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput };
 }
 
 /**
- * Production Optimized Winner — Pipeline P5:
- * Hertel-Mehlhorn Merged-Convex Analytical 3D Half-Space Envelope
- * + Memoized Clipper2 Floor Slicer + Exact Shoelace GFA Integration.
+ * Production Optimized Winner — Pipeline P5 (v0.2):
+ * Anchored UTM 47N (EPSG:32647) + Analytic Convex / Bug-Free Concave Setbacks
+ * + O(N) Analytic 2:1 Half-Plane Clip + Hertel-Mehlhorn 3D Envelope + 2-Level Floor Cache.
  */
 export function runFeasibilityHybridOpt(
   input: PlotInput,
   options: { onlyStrategy?: "max_yield" | "terraced_courtyard" | "sub_threshold" } = {}
 ): FeasibilityResult {
   const t0 = performance.now();
-  const { originLngLat, plotLocal, mappedInput } = prepareLocalPlot(input);
+  const { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput } =
+    prepareLocalPlot(input);
 
   const rules = evaluateBangkokRules(mappedInput, plotLocal);
   const t1 = performance.now();
@@ -91,7 +99,9 @@ export function runFeasibilityHybridOpt(
 
   return {
     originLngLat,
+    plotCenterLocal,
     plotLocal,
+    plotAnchoredUtm,
     rules,
     envelope,
     concepts,

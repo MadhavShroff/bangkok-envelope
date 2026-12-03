@@ -35,63 +35,85 @@ interface BenchmarkJson {
   }>;
 }
 
+interface DatasetProvenance {
+  extractedAt: string;
+  heroZone: string;
+  datum: string;
+  counts: {
+    parcelsTotal: number;
+    parcelsInP36: number;
+    buildings2569: number;
+    roadsBma: number;
+    roadCurbs2568: number;
+    elevatedWays: number;
+    busStops: number;
+    buildingParts: number;
+  };
+  datasets: Array<{
+    layer: string;
+    source: string;
+    datasetDate: string;
+    authority: string;
+  }>;
+}
+
 const SHOTS = [
   {
-    file: "01-studio-l-corner.png",
-    title: "01 // Concave L-Corner High-Rise (Asok–Din Daeng Rd 34.5m)",
+    file: "01-v02-taopoon-p36-hero.png",
+    title: "01 // Tao Poon พ.3-6 Hero — Real Chanote Parcel #38608 + 0-200m Real Neighbors",
     caption:
-      "Official BMA พ.4-3 zone, 987 real 2026 BMA 3D context buildings, analytical 3D envelope cage, 2:1 orange cutting plane, 11 WebGL draw calls.",
+      "Official BMA parcel aligned 1:1 on Anchored UTM 47N (EPSG:32647), 0-200m architectural ubershader buildings with real heights (136m Niche Pride, 107m Ideo Mobi) & Esri 0.5m rooftop RGB, 3D MRT Blue/Purple viaducts, tropical foliage, and rooftop infinity pool.",
   },
   {
-    file: "02-studio-concept-b-terraced.png",
-    title: "02 // Concept 02 — Stepped Terrace Tower (FAR 8.00 · 43% Open Space)",
+    file: "02-v02-turntable-3d.png",
+    title: "02 // Isolated 3D Concept Turntable Mode (360° Orbit + Section Cut)",
     caption:
-      "Lower footprint with stepped green setback terraces hugging the 2:1 sky-exposure slope and 938 m² permeable soil.",
+      "Standalone WebGL studio turntable centered on a concrete plinth with damped 360° OrbitControls, GPU procedural facade shader, instanced foliage, infinity pool, sun slider, and real-time horizontal section cut.",
   },
   {
-    file: "03-studio-8m-soi-cliff.png",
-    title: "03 // Makkasan 8m Inner Soi — Legal Cliff Auto-Response",
+    file: "03-v02-dusk-beautification.png",
+    title: "03 // Dusk Time-of-Day Lighting & Lit Windows (19:00 Bangkok)",
     caption:
-      "Road width 8.0m < 10.0m triggers MR 33 Cl. 2 high-rise block (<23m & <10,000 m²), auto-switching to Classic 8F Low-Rise.",
+      "Zero-rebuild (<0.05ms) GPU uniform update scrubbing Bangkok sun from day to dusk, illuminating deterministic interior windows across both the proposed concept tower and 0-200m surrounding real buildings.",
   },
   {
-    file: "04-studio-superblock-mixed.png",
-    title: "04 // Phetchaburi MRT Superblock + 12-Clause Compliance Audit",
+    file: "04-v02-8m-soi-cliff.png",
+    title: "04 // Real Parcel #148053 (8m Inner Soi) — Legal Cliff Auto-Response",
     caption:
-      "145m from MRT Phetchaburi, +20% FAR bonus (FAR 9.6:1), mixed-use 30% contagion, NEQA EIA trigger, and 0.00% floor-sum audit.",
+      "Surveyed inner-soi Chanote parcel triggers MR 33 Cl. 2 high-rise ban (<10m road → <23m & <10,000 m² cap), automatically switching to 8-storey low-rise with 0.00% area drift.",
   },
   {
-    file: "05-coverage-map.png",
-    title: "05 // Empirical Five-District Bangkok Coverage Audit",
+    file: "05-v02-hide-context.png",
+    title: "05 // Individual & All-Context Building Hide Affordance",
     caption:
-      "Live 2026-12-03 measurements comparing BMA HID/BUILDING_2569, OSM, Overture 2026-11-18.0, and KartaView API 2.0.",
+      "Instant zero-rebuild hiding of individual surrounding buildings or entire city context via GPU vertex-visibility flag + MapLibre feature-state.",
   },
   {
-    file: "06-pipelines-benchmark.png",
-    title: "06 // Five Tested Plot-to-3D Pipelines & Optimization Report",
+    file: "06-v02-data-dates-coverage.png",
+    title: "06 // Explicit Dataset Dates, UTM 47N Audit & Coverage Matrix",
     caption:
-      "Head-to-head speed, triangle count, WebGL draw call, and 2:1 slope accuracy across 6 convex/concave/organic plots.",
+      "Full freshness provenance for all 8 authoritative BMA, OSM, Esri, and KartaView layers plus empirical Bangkok coverage matrix.",
   },
 ];
 
 const LEGAL_EDGE_CASES = [
   {
     num: "01",
-    title: "B.E. 2556 (2013) Remains Enacted Law in Dec 2026",
+    title: "B.E. 2556 (2013) Binding Law + Draft 4 (2026) พ.8-2 Upzone Preview",
     detail:
-      "The 4th Revision draft closed its 90-day public petition window on 9 Nov 2026 (~5,000 petitions; target Royal Gazette late 2027). We model B.E. 2556 as binding law and expose July 2026 Draft 4 as a toggleable visual overlay.",
+      "Enacted B.E. 2556 Zone พ.3-6 (FAR 7:1, OSR 4.5%) remains binding in Dec 2026. Toggle Draft 4 preview to model proposed พ.8-2 (FAR 10:1, OSR 3.5%) live.",
   },
   {
     num: "02",
     title: "Indoor Parking Counts Toward FAR GFA",
     detail:
-      "Unlike Singapore/HK, Bangkok counts podium and basement parking floors inside FAR. Only Clause 54 public Park-and-Ride spaces within 500m of mass transit are exempt.",
+      "Bangkok counts podium and basement parking floors inside FAR. Only Clause 54 public Park-and-Ride spaces within 500m of MRT Tao Poon are exempt.",
   },
   {
     num: "03",
-    title: "OSR 4% Crossover + 50% Permeable Soil Rule",
+    title: "OSR 4.5% Crossover + 50% Permeable Soil Rule",
     detail:
-      "In พ.4 (FAR 8:1, OSR 4%), full base FAR forces 32% plot open space (and 38.4% at +20% bonus FAR 9.6:1), beating both 10% commercial and 30% residential BMA Cl. 52 minimums — with >=50% as permeable landscaped soil.",
+      "In พ.3-6 (FAR 7:1, OSR 4.5%), full base FAR forces 31.5% plot open space (37.8% at +20% bonus FAR 8.4:1), with >=50% as permeable landscaped soil visualized with instanced tropical trees.",
   },
   {
     num: "04",
@@ -121,32 +143,26 @@ const LEGAL_EDGE_CASES = [
     num: "08",
     title: "Two Distinct Height Definitions (Deck Slab vs Highest Point)",
     detail:
-      "MR 33's 23.0m high-rise trigger measures to the top roof deck slab; MR 55 Cl. 44's 2:1 sky-exposure plane measures to the absolute highest building point (including elevator overrun/crown).",
-  },
-  {
-    num: "09",
-    title: "Mixed-Use Residential Contagion (BMA 2544 Cl. 52)",
-    detail:
-      "Adding residential floors to a commercial building shifts minimum plot open space from 10% to 30%.",
-  },
-  {
-    num: "10",
-    title: "Low-Rise NEQA EIA Trigger (>=80 Units OR >=4,000 m²)",
-    detail:
-      "Condos and hotels trigger full EIA at 80 units/rooms or 4,000 m² even below 23m — directly motivating Concept 03's Sub-23m / Zero-EIA responsive optimizer.",
+      "MR 33's 23.0m high-rise trigger measures to the top roof deck slab; MR 55 Cl. 44's 2:1 sky-exposure plane measures to the absolute highest building point.",
   },
 ];
 
 export default function MorningReviewPage() {
   let bench: BenchmarkJson | null = null;
+  let provenance: DatasetProvenance | null = null;
   try {
-    const raw = fs.readFileSync(
-      path.join(process.cwd(), "public/data/pipeline-benchmarks.json"),
-      "utf-8"
-    );
-    bench = JSON.parse(raw) as BenchmarkJson;
+    bench = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "public/data/pipeline-benchmarks.json"), "utf-8")
+    ) as BenchmarkJson;
   } catch {
     bench = null;
+  }
+  try {
+    provenance = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "public/data/dataset-provenance.json"), "utf-8")
+    ) as DatasetProvenance;
+  } catch {
+    provenance = null;
   }
 
   return (
@@ -157,17 +173,17 @@ export default function MorningReviewPage() {
           <div className="w-4 h-8 bg-[#D92B2B] border-2 border-[#0E0E0E]" />
           <div>
             <h1 className="text-2xl md:text-3xl font-bold uppercase tracking-tight leading-none">
-              BKK // พ.4 ENVELOPE — MORNING REVIEW HUB (v0.1)
+              BKK // พ.3-6 ENVELOPE — REVIEW HUB (v0.2)
             </h1>
             <p className="font-mono text-xs font-bold uppercase text-[#57554F] mt-1">
-              GENERAL MACHINES ASSIGNMENT · DEADLINE 2026-12-05 02:14 IST · NOTHING SUBMITTED YET
+              TAO POON INTERCHANGE · EPSG:32647 UTM 47N · DEADLINE 2026-12-05 02:14 IST · NOT SUBMITTED
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
           <Badge variant="pass" className="text-xs py-1.5 px-3">
-            8/8 TESTS · 0 CONSOLE ERRORS · 0 404s
+            10/10 TESTS · 0 CONSOLE ERRORS · UTM 47N VERIFIED
           </Badge>
           <Link
             href="/"
@@ -182,31 +198,35 @@ export default function MorningReviewPage() {
         {/* HERO KPI STRIP */}
         <section className="grid grid-cols-2 lg:grid-cols-5 border-2 border-[#0E0E0E] bg-[#FAF9F5] divide-y-2 lg:divide-y-0 lg:divide-x-2 divide-[#0E0E0E]">
           <div className="p-6">
-            <p className="font-mono text-xs font-bold text-[#57554F]">TARGET ZONE</p>
-            <p className="font-mono text-4xl font-bold mt-2 text-[#D92B2B]">พ.4</p>
-            <p className="text-sm mt-1">FAR 8:1 (9.6 max) · OSR 4%</p>
+            <p className="font-mono text-xs font-bold text-[#57554F]">HERO ZONE</p>
+            <p className="font-mono text-4xl font-bold mt-2 text-[#D92B2B]">พ.3-6</p>
+            <p className="text-sm mt-1">FAR 7:1 (Draft 4 พ.8-2: 10:1)</p>
           </div>
           <div className="p-6">
-            <p className="font-mono text-xs font-bold text-[#57554F]">BMA 2569 HEIGHTS</p>
-            <p className="font-mono text-4xl font-bold mt-2 text-[#156E3B]">98.8%</p>
-            <p className="text-sm mt-1">987 real buildings loaded</p>
+            <p className="font-mono text-xs font-bold text-[#57554F]">REAL CHANOTE PARCELS</p>
+            <p className="font-mono text-4xl font-bold mt-2 text-[#156E3B]">
+              {provenance?.counts.parcelsTotal.toLocaleString("en-US") ?? "2,833"}
+            </p>
+            <p className="text-sm mt-1">Clickable on map · 0 road overlap</p>
+          </div>
+          <div className="p-6">
+            <p className="font-mono text-xs font-bold text-[#57554F]">REAL 3D CONTEXT</p>
+            <p className="font-mono text-4xl font-bold mt-2">
+              {provenance?.counts.buildings2569.toLocaleString("en-US") ?? "3,488"}
+            </p>
+            <p className="text-sm mt-1">Up to 136.3m + 26 flyovers/MRT</p>
           </div>
           <div className="p-6">
             <p className="font-mono text-xs font-bold text-[#57554F]">DRAG SOLVE P50</p>
             <p className="font-mono text-4xl font-bold mt-2">
-              {bench?.pipelines.find((p) => p.pipelineId === "P5_DRAG_60FPS")?.avgP50Ms ?? 5.52}ms
+              {bench?.pipelines.find((p) => p.pipelineId === "P5_DRAG_60FPS")?.avgP50Ms ?? 3.12}ms
             </p>
-            <p className="text-sm mt-1">Down from 15.55 ms baseline</p>
+            <p className="text-sm mt-1">0.48–3.08ms on all 4 real plots</p>
           </div>
           <div className="p-6">
-            <p className="font-mono text-xs font-bold text-[#57554F]">WEBGL DRAW CALLS</p>
-            <p className="font-mono text-4xl font-bold mt-2">~10</p>
-            <p className="text-sm mt-1">579 kB total First Load JS</p>
-          </div>
-          <div className="p-6">
-            <p className="font-mono text-xs font-bold text-[#57554F]">FLOOR AREA DRIFT</p>
+            <p className="font-mono text-xs font-bold text-[#57554F]">DATUM &amp; AREA DRIFT</p>
             <p className="font-mono text-4xl font-bold mt-2 text-[#156E3B]">0.00%</p>
-            <p className="text-sm mt-1">Exact shoelace sum check</p>
+            <p className="text-sm mt-1">EPSG:32647 UTM 47N (&lt;1mm)</p>
           </div>
         </section>
 
@@ -215,16 +235,13 @@ export default function MorningReviewPage() {
           <div className="border-b-2 border-[#0E0E0E] pb-3 flex items-end justify-between">
             <div>
               <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
-                SECTION 01 // REAL CHROMIUM WEBGL CAPTURES
+                SECTION 01 // REAL CHROMIUM WEBGL2 CAPTURES (v0.2)
               </p>
               <h2 className="text-3xl md:text-4xl font-bold uppercase tracking-tight mt-1">
-                VERIFIED RENDER OUTPUTS (v0.1)
+                VERIFIED v0.2 STUDIO &amp; TURNTABLE OUTPUTS
               </h2>
             </div>
-            <Link
-              href="/"
-              className="font-mono text-sm font-bold underline hover:text-[#D92B2B]"
-            >
+            <Link href="/" className="font-mono text-sm font-bold underline hover:text-[#D92B2B]">
               INTERACT LIVE IN 3D →
             </Link>
           </div>
@@ -253,159 +270,120 @@ export default function MorningReviewPage() {
           </div>
         </section>
 
-        {/* SECTION 2: FIVE TESTED PIPELINES & OPTIMIZATION TRADEOFFS */}
+        {/* SECTION 2: EXPLICIT DATASET DATES & PROVENANCE */}
+        {provenance && (
+          <section className="space-y-4">
+            <div className="border-b-2 border-[#0E0E0E] pb-3">
+              <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
+                SECTION 02 // EXPLICIT DATASET FRESHNESS &amp; PROVENANCE
+              </p>
+              <h2 className="text-3xl md:text-4xl font-bold uppercase tracking-tight mt-1">
+                DATES OF EVERY RENDERED DATASET ({provenance.extractedAt})
+              </h2>
+            </div>
+
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
+                      <th className="p-4">Rendered Environment Layer</th>
+                      <th className="p-4">Dataset Date</th>
+                      <th className="p-4">Authority</th>
+                      <th className="p-4">Endpoint / Source</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
+                    {provenance.datasets.map((ds) => (
+                      <tr key={ds.layer} className="bg-[#FAF9F5]">
+                        <td className="p-4 font-bold">{ds.layer}</td>
+                        <td className="p-4 font-mono font-bold text-[#D92B2B] whitespace-nowrap">
+                          {ds.datasetDate}
+                        </td>
+                        <td className="p-4 text-xs">{ds.authority}</td>
+                        <td className="p-4 font-mono text-xs text-[#57554F]">{ds.source}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          </section>
+        )}
+
+        {/* SECTION 3: PIPELINE BENCHMARKS */}
         <section className="space-y-4">
           <div className="border-b-2 border-[#0E0E0E] pb-3">
             <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
-              SECTION 02 // PLOT-TO-3D PIPELINE BENCHMARK & OPTIMIZATION
+              SECTION 03 // PLOT-TO-3D ENGINE SPEED &amp; TRIANGLE REDUCTION
             </p>
             <h2 className="text-3xl md:text-4xl font-bold uppercase tracking-tight mt-1">
-              FIVE TESTED PIPELINES: SPEED · ACCURACY · QUALITY
+              BENCHMARKED PIPELINES (v0.2 EXACT OFFSETS + GPU SHADER)
             </h2>
           </div>
 
           {bench && (
-            <>
-              <Card>
-                <CardContent className="p-0 overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
-                        <th className="p-4">Pipeline</th>
-                        <th className="p-4 text-right">Avg p50</th>
-                        <th className="p-4 text-right">Worst p95</th>
-                        <th className="p-4 text-right">Avg Tris</th>
-                        <th className="p-4 text-right">Draws</th>
-                        <th className="p-4">Smooth 2:1</th>
-                        <th className="p-4">Tradeoff & Verdict</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
-                      {bench.pipelines.map((p) => {
-                        const win =
-                          p.pipelineId === "P5_HYBRID_OPT" ||
-                          p.pipelineId === "P5_DRAG_60FPS";
-                        return (
-                          <tr
-                            key={p.pipelineId}
-                            className={win ? "bg-[#D92B2B]/10 font-medium" : "bg-[#FAF9F5]"}
-                          >
-                            <td className="p-4 font-bold">{p.label}</td>
-                            <td className="p-4 text-right font-mono text-base font-bold whitespace-nowrap">
-                              {p.avgP50Ms.toFixed(2)} ms
-                            </td>
-                            <td className="p-4 text-right font-mono whitespace-nowrap">
-                              {p.maxP95Ms.toFixed(2)} ms
-                            </td>
-                            <td className="p-4 text-right font-mono whitespace-nowrap">
-                              {p.avgTriangles.toLocaleString("en-US")}
-                            </td>
-                            <td className="p-4 text-right font-mono whitespace-nowrap">
-                              {p.avgDrawCalls}
-                            </td>
-                            <td className="p-4 whitespace-nowrap">
-                              <Badge variant={p.smooth2to1Slope ? "pass" : "muted"}>
-                                {p.smooth2to1Slope ? "EXACT 63.4°" : "STEPPED"}
-                              </Badge>
-                            </td>
-                            <td className="p-4 text-xs max-w-[340px]">
-                              {p.architecturalFidelity}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </CardContent>
-              </Card>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-xl">
-                      OPTIMIZATIONS ITERATED ON P5 (15.55ms → 7.82ms / 5.52ms)
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2.5 text-sm font-mono">
-                      {bench.iterationDelta.techniquesApplied.map((t, i) => (
-                        <li key={i} className="flex gap-3">
-                          <span className="font-bold text-[#D92B2B]">0{i + 1}</span>
-                          <span>{t}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-xl">
-                      GB10 GENERATIVE 3D AUDIT VERDICT
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm leading-relaxed">
-                    <p>
-                      <strong>Read-only Sparky GB10 audit:</strong> 96% active GPU utilization across 15 GATE jobs, 93% full NVMe disk, zero cached 3D/diffusion weights, and <code>aarch64</code> + <code>sm_121</code> build friction for <code>nvdiffrast</code>/<code>spconv</code>.
-                    </p>
-                    <p>
-                      <strong>Why rejected for live 3D loop:</strong> Hunyuan3D / TRELLIS / TripoSG take 15 s–10+ min per edit, produce non-metric triangle soups that cannot enforce concave setbacks or 0.00% GFA sums, and create a live Sparky tunnel dependency. Keep neural rendering strictly as an optional Phase 2 2D ControlNet snapshot if wanted.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-            </>
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
+                      <th className="p-4">Pipeline</th>
+                      <th className="p-4 text-right">Avg p50</th>
+                      <th className="p-4 text-right">Worst p95</th>
+                      <th className="p-4 text-right">Avg Tris</th>
+                      <th className="p-4 text-right">Draws</th>
+                      <th className="p-4">Smooth 2:1</th>
+                      <th className="p-4">Tradeoff &amp; Verdict</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
+                    {bench.pipelines.map((p) => {
+                      const win =
+                        p.pipelineId === "P5_HYBRID_OPT" || p.pipelineId === "P5_DRAG_60FPS";
+                      return (
+                        <tr
+                          key={p.pipelineId}
+                          className={win ? "bg-[#D92B2B]/10 font-medium" : "bg-[#FAF9F5]"}
+                        >
+                          <td className="p-4 font-bold">{p.label}</td>
+                          <td className="p-4 text-right font-mono text-base font-bold whitespace-nowrap">
+                            {p.avgP50Ms.toFixed(2)} ms
+                          </td>
+                          <td className="p-4 text-right font-mono whitespace-nowrap">
+                            {p.maxP95Ms.toFixed(2)} ms
+                          </td>
+                          <td className="p-4 text-right font-mono whitespace-nowrap">
+                            {p.avgTriangles.toLocaleString("en-US")}
+                          </td>
+                          <td className="p-4 text-right font-mono whitespace-nowrap">
+                            {p.avgDrawCalls}
+                          </td>
+                          <td className="p-4 whitespace-nowrap">
+                            <Badge variant={p.smooth2to1Slope ? "pass" : "muted"}>
+                              {p.smooth2to1Slope ? "EXACT 63.4°" : "STEPPED"}
+                            </Badge>
+                          </td>
+                          <td className="p-4 text-xs max-w-[340px]">{p.architecturalFidelity}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
           )}
         </section>
 
-        {/* SECTION 3: BANGKOK DATA AVAILABILITY & COVERAGE MATRIX */}
+        {/* SECTION 4: BANGKOK COVERAGE MATRIX & LEGAL EDGE CASES */}
         <section className="space-y-4">
           <div className="border-b-2 border-[#0E0E0E] pb-3">
             <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
-              SECTION 03 // AUTHORITATIVE DATA SOURCES & COVERAGE MAP
+              SECTION 04 // BANGKOK COVERAGE MATRIX &amp; STATUTORY LAW
             </p>
             <h2 className="text-3xl md:text-4xl font-bold uppercase tracking-tight mt-1">
-              BANGKOK SPATIAL DATA FINDINGS (VERIFIED LIVE)
+              COVERAGE AUDIT &amp; EIGHT KEY BANGKOK LEGAL RULES
             </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card>
-              <CardHeader>
-                <p className="font-mono text-xs font-bold text-[#57554F]">OFFICIAL ZONING</p>
-                <CardTitle className="text-xl">BMA ARCGIS 11.5 (LIVE)</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-[#57554F]">
-                No-auth public GeoJSON for all 607 enacted B.E. 2556 zoning polygons, 147 building-control ordinances, and 4,671 July 2026 Draft 4th Rev polygons.
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <p className="font-mono text-xs font-bold text-[#57554F]">3D BUILDINGS</p>
-                <CardTitle className="text-xl text-[#156E3B]">98.8% REAL HEIGHTS</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-[#57554F]">
-                BMA <code>HID/BUILDING_2569</code> (2.56M buildings) has cm-level <code>BL_HEIGHT</code>. Beats OSM (3.4–39.3%) and Overture (0% ML heights in BKK). Google 3D Tiles exclude Thailand.
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <p className="font-mono text-xs font-bold text-[#57554F]">CADASTRAL PLOTS</p>
-                <CardTitle className="text-xl text-[#D92B2B]">PARTIAL PUBLIC ONLY</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-[#57554F]">
-                DOL LandsMaps (~34M plots) is geo-blocked/PDPA-restricted with no open bulk WFS. BMA <code>BMA_PARCEL_01</code> exposes 589k north-BKK plots only (excludes CBD).
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <p className="font-mono text-xs font-bold text-[#57554F]">STREET-LEVEL PHOTOS</p>
-                <CardTitle className="text-xl">KARTAVIEW 2.0 (LIVE)</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-[#57554F]">
-                Zero-auth public CC BY-SA 4.0 API with 100+ Oct 2026 plane &amp; 360° captures per district — integrated live into the left studio rail via <code>/api/kartaview</code>.
-              </CardContent>
-            </Card>
           </div>
 
           <Card>
@@ -425,7 +403,7 @@ export default function MorningReviewPage() {
                   {BANGKOK_COVERAGE_MATRIX.map((r) => (
                     <tr
                       key={r.id}
-                      className={r.id === "rama9-p4" ? "bg-[#D92B2B]/10 font-bold" : "bg-[#FAF9F5]"}
+                      className={r.id === "taopoon-p36" ? "bg-[#D92B2B]/10 font-bold" : "bg-[#FAF9F5]"}
                     >
                       <td className="p-4 text-base font-bold">{r.name}</td>
                       <td className="p-4 font-mono">{r.zoneExample}</td>
@@ -441,18 +419,6 @@ export default function MorningReviewPage() {
               </table>
             </CardContent>
           </Card>
-        </section>
-
-        {/* SECTION 4: TEN BANGKOK LEGAL EDGE CASES IMPLEMENTED */}
-        <section className="space-y-4">
-          <div className="border-b-2 border-[#0E0E0E] pb-3">
-            <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
-              SECTION 04 // PRIMARY THAI LAW RESEARCH
-            </p>
-            <h2 className="text-3xl md:text-4xl font-bold uppercase tracking-tight mt-1">
-              TEN SUBTLE BANGKOK LEGAL RULES IMPLEMENTED IN ENGINE
-            </h2>
-          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {LEGAL_EDGE_CASES.map((ec) => (
@@ -470,45 +436,6 @@ export default function MorningReviewPage() {
               </div>
             ))}
           </div>
-        </section>
-
-        {/* SECTION 5: MORNING DECISIONS FOR v0.2 -> v1.0 & SUBMISSION */}
-        <section className="border-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] p-8 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F4F3EE]/30 pb-4">
-            <div>
-              <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase">
-                SECTION 05 // READY FOR YOUR STEERING
-              </p>
-              <h2 className="text-3xl font-bold uppercase mt-1">
-                MORNING DECISIONS FOR v0.2 → v1.0
-              </h2>
-            </div>
-            <Link
-              href="/"
-              className="border-2 border-[#F4F3EE] bg-[#D92B2B] text-white px-6 py-3 font-bold uppercase tracking-wider text-sm hover:bg-[#F4F3EE] hover:text-[#0E0E0E] transition-colors"
-            >
-              LAUNCH 3D STUDIO →
-            </Link>
-          </div>
-
-          <ol className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm font-mono">
-            <li className="border border-[#F4F3EE]/30 p-4">
-              <strong className="text-[#D92B2B] block mb-1">1. ZONE &amp; DATA SIGN-OFF</strong>
-              Confirm Zone พ.4 (พ.4-2 / พ.4-3 Rama 9 / Phetchaburi) with 987 real BMA 2569 buildings and live KartaView street photos.
-            </li>
-            <li className="border border-[#F4F3EE]/30 p-4">
-              <strong className="text-[#D92B2B] block mb-1">2. PIPELINE WINNER SIGN-OFF</strong>
-              Confirm P5 Hybrid (Merged Half-Space + Memoized Clipper2 + Instanced Three.js, 5.52ms drag p50, ~10 draw calls).
-            </li>
-            <li className="border border-[#F4F3EE]/30 p-4">
-              <strong className="text-[#D92B2B] block mb-1">3. v0.2 POLISH ITEMS</strong>
-              Decide whether to add midpoint vertex insert/delete handles, architectural façade style presets, or PDF/CSV developer schedule export before Vercel deploy.
-            </li>
-            <li className="border border-[#F4F3EE]/30 p-4">
-              <strong className="text-[#D92B2B] block mb-1">4. SUBMISSION DOC (YOUR OWN WORDS)</strong>
-              Write Parts 3 (One-pager), 5 (Setup), 6 (Best project), and 7 (About you); export early research transcripts (redacting private access key); submit before 2026-12-05 02:14 IST.
-            </li>
-          </ol>
         </section>
       </main>
     </div>

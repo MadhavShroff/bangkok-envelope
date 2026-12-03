@@ -1,0 +1,187 @@
+import fs from "fs";
+import path from "path";
+import { createRequire } from "module";
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+
+const BASE = "http://127.0.0.1:3456";
+const OUT_DIR = "/home/madhavshroff/projects/bangkok-envelope/public/review-shots";
+fs.mkdirSync(OUT_DIR, { recursive: true });
+
+async function main() {
+  const browser = await chromium.launch({
+    headless: true,
+    args: [
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-webgl",
+      "--ignore-gpu-blocklist",
+      "--no-sandbox",
+    ],
+  });
+
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+
+  const consoleErrors = [];
+  const pageErrors = [];
+  const failedHttp = [];
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
+  page.on("response", (res) => {
+    if (res.status() >= 400 && !res.url().includes("kartaview")) {
+      failedHttp.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  console.log("1. Opening Studio / ...");
+  await page.goto(BASE, { waitUntil: "domcontentloaded", timeout: 45000 });
+
+  // Wait for brutalist loading overlay to clear (means MapLibre + all 8 GIS layers + Three.js loaded!)
+  await page.waitForSelector('[data-testid="map-loading-overlay"]', {
+    state: "detached",
+    timeout: 45000,
+  });
+  // Allow tiles + 180ms uDetailMix fade-in to settle cleanly
+  await page.waitForTimeout(3200);
+
+  const hudText = await page.locator("body").innerText();
+  const hasRealRing = /0-200M REAL RING:\s*[1-9]\d*\s*BLDGS/i.test(hudText);
+  const hasChanote = /BMA PARCEL #38608/i.test(hudText);
+  const hasDatasetDates = /07 \/\/ DATASET DATES/i.test(hudText);
+  console.log("   Checks:", { hasRealRing, hasChanote, hasDatasetDates });
+  if (!hasRealRing || !hasChanote || !hasDatasetDates) {
+    throw new Error("Hero studio checks failed: " + JSON.stringify({ hasRealRing, hasChanote, hasDatasetDates }));
+  }
+
+  // Shot 1: Hero Tao Poon พ.3-6 with real neighbors, flyovers, foliage, pool
+  await page.screenshot({ path: path.join(OUT_DIR, "01-v02-taopoon-p36-hero.png") });
+  console.log("   Captured 01-v02-taopoon-p36-hero.png");
+
+  // Shot 2: Isolated 3D Concept Turntable Mode (360° Orbit)
+  console.log("2. Testing Isolated 3D Concept Turntable...");
+  await page.click('[data-testid="enter-turntable-btn"]');
+  await page.waitForSelector('[data-testid="isolated-turntable-3d"]', { timeout: 15000 });
+  await page.waitForTimeout(1600);
+  // Drag mouse to exercise OrbitControls 360° orbit
+  await page.mouse.move(720, 450);
+  await page.mouse.down();
+  await page.mouse.move(860, 410, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(OUT_DIR, "02-v02-turntable-3d.png") });
+  console.log("   Captured 02-v02-turntable-3d.png");
+
+  // Return to 3D City Map
+  await page.getByRole("button", { name: /BACK TO 3D CITY MAP/i }).click();
+  await page.waitForSelector('[data-testid="map-loading-overlay"]', {
+    state: "detached",
+    timeout: 45000,
+  });
+  await page.waitForTimeout(2600);
+
+  // Shot 3: Dusk Time-of-Day Lighting (19:00) + Glass Tower Palette
+  console.log("3. Testing Dusk Time-of-Day & Palette Switch...");
+  const leftAside = page.locator("aside").first();
+  // Click GLASS palette button in left rail
+  await leftAside.getByRole("button", { name: /^GLASS$/i }).click();
+  // Move Bangkok Sun slider right to ~19:00 dusk
+  const sunSlider = leftAside.locator("[role='slider']").first();
+  await sunSlider.focus();
+  for (let i = 0; i < 18; i++) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: path.join(OUT_DIR, "03-v02-dusk-beautification.png") });
+  console.log("   Captured 03-v02-dusk-beautification.png");
+
+  // Restore Tropical palette & afternoon sun
+  await leftAside.getByRole("button", { name: /^TROPICAL$/i }).click();
+  await sunSlider.focus();
+  for (let i = 0; i < 18; i++) {
+    await page.keyboard.press("ArrowLeft");
+  }
+  await page.waitForTimeout(500);
+
+  // Shot 4: Real Parcel #148053 (8m Inner Soi Legal Cliff)
+  console.log("4. Testing Real Parcel #148053 (8m Inner Soi Cliff)...");
+  await leftAside.getByRole("button", { name: /Tao Poon 8m Inner Soi/i }).click();
+  await page.waitForTimeout(2200);
+  const soiText = await leftAside.innerText();
+  if (!/10m|HIGH-RISE BLOCKED|8\.0 m/i.test(soiText)) {
+    throw new Error("Expected 8m soi cliff text in left rail");
+  }
+  await page.screenshot({ path: path.join(OUT_DIR, "04-v02-8m-soi-cliff.png") });
+  console.log("   Captured 04-v02-8m-soi-cliff.png");
+
+  // Shot 5: Hide All Context Affordance on Parcel #38608
+  console.log("5. Testing Hide City Context Affordance...");
+  await leftAside.getByRole("button", { name: /Pracharat Sai 2 Parcel #38608/i }).click();
+  await page.waitForTimeout(2000);
+  await page.click('[data-testid="toggle-all-context-btn"]');
+  await page.waitForTimeout(900);
+  const hideBtnText = await page.locator('[data-testid="toggle-all-context-btn"]').innerText();
+  if (!/SHOW CITY/i.test(hideBtnText)) {
+    throw new Error("Expected HIDE CITY button to toggle to SHOW CITY, got: " + hideBtnText);
+  }
+  await page.screenshot({ path: path.join(OUT_DIR, "05-v02-hide-context.png") });
+  console.log("   Captured 05-v02-hide-context.png");
+  // Restore city context
+  await page.click('[data-testid="toggle-all-context-btn"]');
+  await page.waitForTimeout(500);
+
+  // Shot 6: DATA & DATES tab
+  console.log("6. Testing DATA & DATES Provenance Tab...");
+  await page.getByRole("tab", { name: /DATA & DATES/i }).click();
+  await page.waitForTimeout(1000);
+  const dataTabText = await page.locator("main").innerText();
+  if (!/2013-05-16/i.test(dataTabText) || !/EPSG:32647/i.test(dataTabText)) {
+    throw new Error("Dataset dates table missing expected dates/UTM datum");
+  }
+  await page.screenshot({ path: path.join(OUT_DIR, "06-v02-data-dates-coverage.png") });
+  console.log("   Captured 06-v02-data-dates-coverage.png");
+
+  // Step 7: Verify /review page loads ALL 6 newly captured v0.2 screenshots cleanly
+  console.log("7. Verifying /review Hub...");
+  const revRes = await page.goto(`${BASE}/review`, { waitUntil: "networkidle", timeout: 30000 });
+  if (!revRes || revRes.status() !== 200) {
+    throw new Error(`/review returned status ${revRes?.status()}`);
+  }
+  await page.waitForTimeout(1000);
+  const imgStats = await page.evaluate(() => {
+    const imgs = Array.from(document.querySelectorAll("img"));
+    return imgs.map((im) => ({
+      src: im.getAttribute("src"),
+      complete: im.complete,
+      naturalWidth: im.naturalWidth,
+    }));
+  });
+  console.log("   /review images:", imgStats);
+  const broken = imgStats.filter((x) => !x.complete || x.naturalWidth === 0);
+  if (broken.length > 0) {
+    throw new Error("Broken images on /review: " + JSON.stringify(broken));
+  }
+
+  await browser.close();
+
+  console.log("\n=== E2E VERIFICATION SUMMARY ===");
+  console.log("Console errors:", consoleErrors.length, consoleErrors);
+  console.log("Page errors:", pageErrors.length, pageErrors);
+  console.log("Failed HTTP:", failedHttp.length, failedHttp);
+
+  if (consoleErrors.length > 0 || pageErrors.length > 0 || failedHttp.length > 0) {
+    process.exit(1);
+  }
+  console.log("ALL v0.2 WEBGL E2E CHECKS PASSED CLEANLY!");
+}
+
+main().catch((err) => {
+  console.error("E2E FAILED:", err);
+  process.exit(1);
+});

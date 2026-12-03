@@ -5,13 +5,39 @@ import type {
   PlotInput,
   RuleEvaluation,
   Vec2,
+  ZoneCode,
 } from "./types";
 import { edgeLength, polygonArea, polygonPerimeter } from "./geo";
 
-// Bangkok Comprehensive Plan B.E. 2556 — Zone พ.4 (Clause 21: Commercial Sub-Center)
-export const PHOR_4_BASE_FAR = 8.0;
-export const PHOR_4_OSR_PCT = 4.0; // % of Total FAR GFA (with >= 50% permeable soil)
-export const PHOR_4_BONUS_CAP_PCT = 20.0; // Clause 57 hard combined cap
+// Bangkok Comprehensive Plan B.E. 2556 — Commercial Zones พ.3 (Cl. 20) & พ.4 (Cl. 21)
+export const ZONE_STANDARDS: Record<
+  ZoneCode,
+  { baseFar: number; osrPct: number; clause: string; label: string; tdrEligible: boolean }
+> = {
+  "พ.3": {
+    baseFar: 7.0,
+    osrPct: 4.5,
+    clause: "B.E. 2556 Cl. 20",
+    label: "City Commercial Center (พ.3)",
+    tdrEligible: true,
+  },
+  "พ.4": {
+    baseFar: 8.0,
+    osrPct: 4.0,
+    clause: "B.E. 2556 Cl. 21",
+    label: "Commercial Sub-Center (พ.4)",
+    tdrEligible: false,
+  },
+};
+
+// Draft 4th Revision (July 2026) Sensitivity Preview for Bang Sue / Tao Poon (พ.8-2)
+export const DRAFT4_TAOPOON_PREVIEW = {
+  baseFar: 10.0,
+  osrPct: 3.5,
+  clause: "Draft 4 (2026) พ.8-2 Preview",
+};
+
+export const FAR_BONUS_CAP_PCT = 20.0; // Clause 57 hard combined cap
 
 const GREEN_BONUS_MAP: Record<FarBonusConfig["greenBuildingTier"], number> = {
   none: 0,
@@ -104,7 +130,6 @@ export function computeRequiredParking(params: {
   }
 
   if (buildingType === "hotel") {
-    // Cl. 84(2): first 30 rooms => 10; 31..100 => +1/5; >100 => +1/10
     const rooms = estimatedUnits;
     let byRooms = 0;
     if (rooms > 0) {
@@ -118,7 +143,6 @@ export function computeRequiredParking(params: {
     };
   }
 
-  // mixed_use: ~25% retail podium (1/20m²) + 75% condo/office (1/60m² or 1/120m²)
   const retailArea = netUsableSqm * 0.25;
   const upperArea = netUsableSqm * 0.75;
   const byMixed = Math.ceil(retailArea / 20) + Math.ceil(upperArea / 60);
@@ -129,8 +153,8 @@ export function computeRequiredParking(params: {
 }
 
 /**
- * Evaluates all statutory Bangkok Zone พ.4 rules (B.E. 2556 + MR 55 + MR 33 + BMA 2544 + NEQA)
- * for a given plot geometry, road configuration, and building type.
+ * Evaluates all statutory Bangkok rules (B.E. 2556 Zone พ.3/พ.4 + optional Draft 4 พ.8-2 sensitivity
+ * + MR 55 + MR 33/50/69 + BMA 2544 + NEQA) in exact EPSG:32647 UTM 47N meters.
  */
 export function evaluateBangkokRules(
   input: PlotInput,
@@ -139,7 +163,6 @@ export function evaluateBangkokRules(
   const plotAreaSqm = polygonArea(plotLocalCCW);
   const plotPerimeterM = polygonPerimeter(plotLocalCCW);
 
-  // Determine primary (widest) road edge and total continuous frontage on it
   const validRoadEdges =
     input.roadEdges.length > 0
       ? input.roadEdges
@@ -154,16 +177,21 @@ export function evaluateBangkokRules(
   const isCornerLot = validRoadEdges.length >= 2;
   const withinTransit500m = input.transitDistanceM <= 500;
 
-  // FAR Bonus calculation (B.E. 2556 Clauses 52–57, hard 20% cap)
-  const baseFar = PHOR_4_BASE_FAR;
+  const zoneStd = ZONE_STANDARDS[input.zoneCode] ?? ZONE_STANDARDS["พ.3"];
+  const useDraft4 = Boolean(input.draft4Preview);
+  const baseFar = useDraft4 ? DRAFT4_TAOPOON_PREVIEW.baseFar : zoneStd.baseFar;
+  const osrPct = useDraft4 ? DRAFT4_TAOPOON_PREVIEW.osrPct : zoneStd.osrPct;
+  const lawRegimeLabel = useDraft4
+    ? `DRAFT 4 PREVIEW (พ.8-2 · FAR 10:1 · OSR 3.5% — NOT YET ENACTED)`
+    : `ENACTED B.E. 2556 (${input.subzone} · FAR ${baseFar}:1 · OSR ${osrPct}%)`;
+
   const baseMaxGfa = plotAreaSqm * baseFar;
 
-  // Clause 53: Public open space/plaza bonus GFA <= 5x plaza area
+  // FAR Bonuses (Clauses 52–57, hard 20% cap)
   const plazaBonusPct =
     baseMaxGfa > 0
       ? Math.min(20, ((input.farBonuses.publicPlazaSqm * 5) / baseMaxGfa) * 100)
       : 0;
-  // Clause 54: Public Park-and-Ride within 500m of mass transit: <= 30 sqm per added public stall
   const transitParkStalls = withinTransit500m
     ? Math.max(0, input.farBonuses.publicParkingStalls)
     : 0;
@@ -171,9 +199,7 @@ export function evaluateBangkokRules(
     baseMaxGfa > 0
       ? Math.min(20, ((transitParkStalls * 30) / baseMaxGfa) * 100)
       : 0;
-  // Exempt area for Clause 54 public parking (~30 sqm per public stall)
   const exemptPublicParkingGfaSqm = transitParkStalls * 30;
-
   const rainwaterBonusPct = Math.min(
     20,
     Math.max(0, input.farBonuses.rainwaterRetentionBonusPct)
@@ -190,7 +216,7 @@ export function evaluateBangkokRules(
     rainwaterBonusPct +
     greenBonusPct +
     affordableBonusPct;
-  const appliedBonusPct = Math.min(PHOR_4_BONUS_CAP_PCT, rawBonusPct);
+  const appliedBonusPct = Math.min(FAR_BONUS_CAP_PCT, rawBonusPct);
   const effectiveFar = input.ruleToggles.farCap
     ? Number((baseFar * (1 + appliedBonusPct / 100)).toFixed(3))
     : 99;
@@ -198,12 +224,10 @@ export function evaluateBangkokRules(
     ? plotAreaSqm * effectiveFar
     : plotAreaSqm * 40;
 
-  // Open space rules: BMA 2544 Cl. 52 (30% res/mixed contagion vs 10% pure comm) vs OSR 4%
   const hasResidential =
     input.buildingType === "condo" || input.buildingType === "mixed_use";
   const minOpenSpaceByBmaPct = hasResidential ? 30.0 : 10.0;
   const minOpenSpaceByBmaSqm = (plotAreaSqm * minOpenSpaceByBmaPct) / 100;
-  const osrPct = PHOR_4_OSR_PCT;
   const minOpenSpaceByOsrAtMaxFarSqm = input.ruleToggles.osrCap
     ? maxFarGfaSqm * (osrPct / 100)
     : 0;
@@ -212,11 +236,11 @@ export function evaluateBangkokRules(
     : minOpenSpaceByBmaSqm;
   const minPermeableSoilSqm = minOpenSpaceByOsrAtMaxFarSqm * 0.5;
 
-  // MR 33 Road-Width & Frontage Gates (amended MR 50 Cl. 5)
+  // MR 33 Road-Width & Frontage Gates
   let highRiseAllowed = true;
   let highRiseBlockReason: string | null = null;
   let maxGfaByRoadCapSqm = Infinity;
-  let maxHeightByLawM = 200; // practical ceiling (actual cap comes from 2:1 + FAR)
+  let maxHeightByLawM = 200;
 
   if (input.ruleToggles.roadWidthHeightGate) {
     if (primary.roadWidthM < 10.0) {
@@ -236,7 +260,6 @@ export function evaluateBangkokRules(
 
   const extraLargeAllowed = highRiseAllowed;
 
-  // Front setback (MR 55 Cl. 41 / BMA 2544 Cl. 50)
   const frontInfo = input.ruleToggles.frontSetback
     ? computeFrontSetbackM(primary.roadWidthM)
     : { setbackM: 0, basis: "Front setback toggled OFF (inspection mode)" };
@@ -249,7 +272,6 @@ export function evaluateBangkokRules(
     highRisePerimeterM: input.ruleToggles.highRisePerimeter6m ? 6.0 : frontInfo.setbackM,
   };
 
-  // Floor-to-floor minimums (MR 55 Cl. 22)
   const floorHeights: Record<
     BuildingType,
     { minF2F: number; ground: number; typical: number }
@@ -274,8 +296,9 @@ export function evaluateBangkokRules(
   };
 
   return {
-    zoneCode: "พ.4",
+    zoneCode: input.zoneCode,
     subzone: input.subzone,
+    lawRegimeLabel,
     plotAreaSqm,
     plotPerimeterM,
     primaryRoadWidthM: primary.roadWidthM,
@@ -288,6 +311,7 @@ export function evaluateBangkokRules(
     effectiveFar,
     maxFarGfaSqm,
     exemptPublicParkingGfaSqm,
+    tdrReceivingEligible: zoneStd.tdrEligible && withinTransit500m,
     osrPct,
     minOpenSpaceByBmaPct,
     minOpenSpaceByBmaSqm,
@@ -309,9 +333,6 @@ export function evaluateBangkokRules(
   };
 }
 
-/**
- * Evaluates the full 12-item pass/fail compliance checklist for any generated ConceptDesign.
- */
 export function buildComplianceChecklist(
   input: PlotInput,
   rules: RuleEvaluation,
@@ -341,38 +362,36 @@ export function buildComplianceChecklist(
   eiaReason: string;
 } {
   const checks: ComplianceCheck[] = [];
+  const zoneClause = input.zoneCode === "พ.3" ? "B.E. 2556 Cl. 20 & 57" : "B.E. 2556 Cl. 21 & 57";
 
-  // 1. FAR Cap (B.E. 2556 Cl. 21 + Cl. 57)
   const farOk =
     !input.ruleToggles.farCap ||
     metrics.achievedFar <= rules.effectiveFar + 0.005;
   checks.push({
     id: "far",
     category: "ZONING",
-    clause: "B.E. 2556 Cl. 21 & 57",
+    clause: input.draft4Preview ? "Draft 4 พ.8-2 Preview" : zoneClause,
     label: "Floor Area Ratio (FAR)",
-    required: `<= ${rules.effectiveFar.toFixed(2)}:1 (Base 8.0 + ${rules.appliedBonusPct.toFixed(1)}% bonus)`,
-    actual: `${metrics.achievedFar.toFixed(2)}:1 (${Math.round(metrics.totalFarGfaSqm).toLocaleString()} m²)`,
+    required: `<= ${rules.effectiveFar.toFixed(2)}:1 (Base ${rules.baseFar.toFixed(1)} + ${rules.appliedBonusPct.toFixed(1)}% bonus)`,
+    actual: `${metrics.achievedFar.toFixed(2)}:1 (${Math.round(metrics.totalFarGfaSqm).toLocaleString("en-US")} m²)`,
     status: farOk ? "PASS" : "FAIL",
     detail: "Indoor structured parking is counted inside FAR GFA per B.E. 2556.",
   });
 
-  // 2. OSR (B.E. 2556 Cl. 21: >= 4.0% of Total FAR GFA)
   const osrRequiredSqm = metrics.totalFarGfaSqm * (rules.osrPct / 100);
   const osrOk =
     !input.ruleToggles.osrCap || metrics.openSpaceSqm >= osrRequiredSqm - 0.5;
   checks.push({
     id: "osr",
     category: "ZONING",
-    clause: "B.E. 2556 Cl. 21",
+    clause: input.zoneCode === "พ.3" ? "B.E. 2556 Cl. 20" : "B.E. 2556 Cl. 21",
     label: "Open Space Ratio (OSR)",
-    required: `>= ${rules.osrPct.toFixed(1)}% of GFA (${Math.round(osrRequiredSqm).toLocaleString()} m²)`,
-    actual: `${metrics.achievedOsrPct.toFixed(2)}% (${Math.round(metrics.openSpaceSqm).toLocaleString()} m²)`,
+    required: `>= ${rules.osrPct.toFixed(1)}% of GFA (${Math.round(osrRequiredSqm).toLocaleString("en-US")} m²)`,
+    actual: `${metrics.achievedOsrPct.toFixed(2)}% (${Math.round(metrics.openSpaceSqm).toLocaleString("en-US")} m²)`,
     status: osrOk ? "PASS" : "FAIL",
-    detail: "OSR scales with total GFA; at FAR 8:1 OSR forces 32% of plot open space.",
+    detail: `OSR scales with total GFA; at FAR ${rules.baseFar}:1 OSR forces ${(rules.baseFar * rules.osrPct).toFixed(1)}% of plot open space.`,
   });
 
-  // 3. Permeable Soil (>= 50% of OSR)
   const reqPermSqm = osrRequiredSqm * 0.5;
   const permOk =
     !input.ruleToggles.osrCap || metrics.permeableSoilSqm >= reqPermSqm - 0.5;
@@ -381,21 +400,20 @@ export function buildComplianceChecklist(
     category: "ZONING",
     clause: "B.E. 2556 OSR Soil",
     label: "Permeable Soil (>=50% OSR)",
-    required: `>= ${Math.round(reqPermSqm).toLocaleString()} m²`,
-    actual: `${Math.round(metrics.permeableSoilSqm).toLocaleString()} m²`,
+    required: `>= ${Math.round(reqPermSqm).toLocaleString("en-US")} m²`,
+    actual: `${Math.round(metrics.permeableSoilSqm).toLocaleString("en-US")} m²`,
     status: permOk ? "PASS" : "FAIL",
-    detail: "At least half of mandatory OSR must be permeable landscaped soil, not concrete fire lanes.",
+    detail: "At least half of mandatory OSR must be permeable landscaped soil, visualized with tropical trees on the plot.",
   });
 
-  // 4. BMA 2544 Cl. 52 Plot-Area Open Space (30% res/mixed vs 10% pure comm)
   const bmaOsOk = metrics.openSpaceSqm >= rules.minOpenSpaceByBmaSqm - 0.5;
   checks.push({
     id: "bma-open-space",
     category: "GEOMETRY",
     clause: "BMA 2544 Cl. 52 / MR 33 Cl. 6",
     label: "Plot-Area Open Space",
-    required: `>= ${rules.minOpenSpaceByBmaPct.toFixed(0)}% of plot (${Math.round(rules.minOpenSpaceByBmaSqm).toLocaleString()} m²)`,
-    actual: `${((metrics.openSpaceSqm / Math.max(1, rules.plotAreaSqm)) * 100).toFixed(1)}% (${Math.round(metrics.openSpaceSqm).toLocaleString()} m²)`,
+    required: `>= ${rules.minOpenSpaceByBmaPct.toFixed(0)}% of plot (${Math.round(rules.minOpenSpaceByBmaSqm).toLocaleString("en-US")} m²)`,
+    actual: `${((metrics.openSpaceSqm / Math.max(1, rules.plotAreaSqm)) * 100).toFixed(1)}% (${Math.round(metrics.openSpaceSqm).toLocaleString("en-US")} m²)`,
     status: bmaOsOk ? "PASS" : "FAIL",
     detail:
       input.buildingType === "mixed_use"
@@ -405,7 +423,6 @@ export function buildComplianceChecklist(
           : "Pure non-residential commercial/office/hotel minimum is 10% of plot.",
   });
 
-  // 5. 2:1 Angular Sky-Exposure Plane (MR 55 Cl. 44–46)
   const skyOk =
     !input.ruleToggles.skyExposure2to1 || metrics.skyExposureViolationM <= 0.05;
   checks.push({
@@ -423,7 +440,6 @@ export function buildComplianceChecklist(
       : "Measured perpendicular to opposite edge of public road to highest building point.",
   });
 
-  // 6. Front & Side/Rear Setbacks (MR 55 Cl. 41 & 50; MR 33 Cl. 4)
   const reqPerimeter =
     metrics.isHighRise || metrics.isExtraLarge
       ? rules.setbacks.highRisePerimeterM
@@ -451,7 +467,6 @@ export function buildComplianceChecklist(
         : "Blank-wall 0.5m waiver expires above 15m height; openings require 2m/3m.",
   });
 
-  // 7. MR 33 Road Width & Frontage Gate (High-Rise / Extra-Large)
   const triggersMr33 = metrics.isHighRise || metrics.isExtraLarge;
   const roadGateOk =
     !input.ruleToggles.roadWidthHeightGate ||
@@ -476,7 +491,6 @@ export function buildComplianceChecklist(
       : "Stays below 23.0m deck and 10,000 m² GFA threshold.",
   });
 
-  // 8. MR 69 Fireman Lobby & Emergency Staging Bays
   checks.push({
     id: "mr69-safety",
     category: "HIGH_RISE",
@@ -492,7 +506,6 @@ export function buildComplianceChecklist(
     detail: "High-rise/extra-large buildings also require >=630kg lifts and AED station.",
   });
 
-  // 9. Floor-to-Floor Minimums (MR 55 Cl. 22)
   checks.push({
     id: "f2f",
     category: "GEOMETRY",
@@ -504,7 +517,6 @@ export function buildComplianceChecklist(
     detail: "Statutory minimum clear vertical story height by building use.",
   });
 
-  // 10. Mandatory Parking (BMA 2544 Ch. 9 Cl. 83–84)
   const parkOk = metrics.parkingProvided >= metrics.parkingRequired;
   checks.push({
     id: "parking",
@@ -519,7 +531,6 @@ export function buildComplianceChecklist(
       : "Calculated at 28 m² gross area per structured stall (counted in FAR).",
   });
 
-  // 11. EIA Trigger (NEQA / MNRE B.E. 2561–2566)
   let eiaRequired = false;
   let eiaReason = "Below NEQA EIA thresholds";
   if (input.buildingType === "condo" || input.buildingType === "hotel") {
@@ -527,10 +538,10 @@ export function buildComplianceChecklist(
       eiaRequired = true;
       eiaReason =
         metrics.estimatedUnits >= 80 && metrics.totalFarGfaSqm >= 4000
-          ? `>= 80 units (${metrics.estimatedUnits}) AND >= 4,000 m² (${Math.round(metrics.totalFarGfaSqm).toLocaleString()} m²)`
+          ? `>= 80 units (${metrics.estimatedUnits}) AND >= 4,000 m² (${Math.round(metrics.totalFarGfaSqm).toLocaleString("en-US")} m²)`
           : metrics.estimatedUnits >= 80
             ? `>= 80 units/rooms (${metrics.estimatedUnits})`
-            : `>= 4,000 m² GFA (${Math.round(metrics.totalFarGfaSqm).toLocaleString()} m²)`;
+            : `>= 4,000 m² GFA (${Math.round(metrics.totalFarGfaSqm).toLocaleString("en-US")} m²)`;
     }
   } else {
     if (metrics.isHighRise || metrics.isExtraLarge) {
@@ -554,16 +565,15 @@ export function buildComplianceChecklist(
       : "Fast-track BMA district permit path without full EIA board review.",
   });
 
-  // 12. Mathematical Floor Area Sum Audit
   checks.push({
     id: "area-sum",
     category: "GEOMETRY",
-    clause: "Engine Invariant",
+    clause: "Engine Invariant (EPSG:32647)",
     label: "Exact Floor-by-Floor Area Audit",
     required: "Sum(floor polygons) == Total FAR GFA (0.00% drift)",
     actual: metrics.floorAreaSumMatches ? "EXACT MATCH (0.00%)" : "MISMATCH",
     status: metrics.floorAreaSumMatches ? "PASS" : "FAIL",
-    detail: "Every rendered 3D floor slab is measured directly by shoelace integration.",
+    detail: "Every rendered 3D floor slab is measured in exact Anchored UTM 47N meters.",
   });
 
   let passCount = 0;

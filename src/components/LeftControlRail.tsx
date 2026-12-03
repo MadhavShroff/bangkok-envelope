@@ -5,6 +5,7 @@ import type {
   BuildingType,
   FarBonusConfig,
   FeasibilityResult,
+  MaterialPalette,
   PlotInput,
   RuleToggles,
 } from "@/engine/types";
@@ -17,10 +18,15 @@ import { Separator } from "@/components/ui/separator";
 import {
   AlertTriangle,
   Building2,
+  Calendar,
   Camera,
+  FileCheck2,
+  Palette,
   Pencil,
   Route,
+  Sun,
   Train,
+  Trees,
 } from "lucide-react";
 
 interface KartaViewPhoto {
@@ -31,10 +37,25 @@ interface KartaViewPhoto {
   projection: string;
 }
 
+interface DatasetProvenance {
+  extractedAt: string;
+  heroZone: string;
+  datum: string;
+  datasets: Array<{
+    layer: string;
+    source: string;
+    datasetDate: string;
+    authority: string;
+  }>;
+}
+
 interface LeftControlRailProps {
   plot: PlotInput;
   result: FeasibilityResult;
   isDrawing: boolean;
+  palette: MaterialPalette;
+  hourOfDay: number;
+  showFoliage: boolean;
   onSelectPreset: (preset: PlotInput) => void;
   onToggleDrawing: (drawing: boolean) => void;
   onChangeBuildingType: (bt: BuildingType) => void;
@@ -43,6 +64,10 @@ interface LeftControlRailProps {
   onChangeAvgUnitSize: (sqm: number) => void;
   onToggleRule: (key: keyof RuleToggles, val: boolean) => void;
   onUpdateFarBonus: (patch: Partial<FarBonusConfig>) => void;
+  onToggleDraft4: () => void;
+  onChangePalette: (p: MaterialPalette) => void;
+  onChangeHour: (h: number) => void;
+  onToggleFoliage: () => void;
 }
 
 const BUILDING_TYPES: Array<{ id: BuildingType; label: string }> = [
@@ -60,10 +85,19 @@ const GREEN_TIERS: Array<{ id: FarBonusConfig["greenBuildingTier"]; label: strin
   { id: "platinum", label: "+20%" },
 ];
 
+function formatHour(h: number): string {
+  const hr = Math.floor(h);
+  const mn = Math.round((h - hr) * 60);
+  return `${String(hr).padStart(2, "0")}:${String(mn).padStart(2, "0")}`;
+}
+
 export function LeftControlRail({
   plot,
   result,
   isDrawing,
+  palette,
+  hourOfDay,
+  showFoliage,
   onSelectPreset,
   onToggleDrawing,
   onChangeBuildingType,
@@ -72,10 +106,22 @@ export function LeftControlRail({
   onChangeAvgUnitSize,
   onToggleRule,
   onUpdateFarBonus,
+  onToggleDraft4,
+  onChangePalette,
+  onChangeHour,
+  onToggleFoliage,
 }: LeftControlRailProps) {
   const { rules } = result;
   const [streetPhotos, setStreetPhotos] = useState<KartaViewPhoto[]>([]);
   const [photosLoading, setPhotosLoading] = useState(false);
+  const [provenance, setProvenance] = useState<DatasetProvenance | null>(null);
+
+  useEffect(() => {
+    fetch("/data/dataset-provenance.json")
+      .then((r) => r.json())
+      .then((d) => setProvenance(d))
+      .catch(() => null);
+  }, []);
 
   // Fetch live zero-auth KartaView street photos around active plot centroid
   useEffect(() => {
@@ -102,16 +148,31 @@ export function LeftControlRail({
 
   return (
     <aside className="w-full lg:w-[390px] xl:w-[420px] shrink-0 border-r-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
-      {/* SECTION 01: PLOT & LOCATION */}
+      {/* SECTION 01: REAL OFFICIAL BMA PARCELS & ZONE พ.3-6 */}
       <section className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold uppercase tracking-wider">
-            01 // PLOT & ZONE พ.4
+            01 // PLOT & ZONE {rules.subzone}
           </h2>
-          <Badge variant="fail" className="text-xs">
-            {rules.subzone} · FAR {rules.baseFar}:1
+          <Badge variant={plot.draft4Preview ? "default" : "fail"} className="text-xs">
+            FAR {rules.baseFar}:1 · OSR {rules.osrPct}%
           </Badge>
         </div>
+
+        {/* Official Surveyed Chanote Parcel Deed Reference */}
+        {plot.parcelMeta && plot.parcelMeta.isOfficialParcel && (
+          <div className="border-2 border-[#0E0E0E] bg-[#E7E5DD] px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <FileCheck2 className="w-4 h-4 text-[#156E3B] shrink-0" />
+              <span className="font-mono text-[11px] font-bold truncate">
+                BMA PARCEL #{plot.parcelMeta.parcelNo} · LAND #{plot.parcelMeta.landNo}
+              </span>
+            </div>
+            <Badge variant="pass" className="text-[10px] shrink-0">
+              SURVEYED
+            </Badge>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-2">
           {PRESET_PLOTS.map((p) => {
@@ -138,6 +199,10 @@ export function LeftControlRail({
           })}
         </div>
 
+        <p className="font-mono text-[11px] text-[#57554F]">
+          CLICK ANY OF 2,833 SURVEYED PARCELS DIRECTLY ON THE MAP, OR SKETCH YOUR OWN:
+        </p>
+
         <Button
           variant={isDrawing ? "accent" : "outline"}
           size="lg"
@@ -145,15 +210,32 @@ export function LeftControlRail({
           onClick={() => onToggleDrawing(!isDrawing)}
         >
           <Pencil className="w-4 h-4" />
-          {isDrawing ? "DRAWING ACTIVE — CLICK MAP" : "DRAW ANY POLYGON ON MAP"}
+          {isDrawing ? "DRAWING ACTIVE — CLICK MAP" : "DRAW CUSTOM POLYGON ON MAP"}
         </Button>
+
+        {/* Draft 4 (2026) Upzone Preview Toggle */}
+        <div className="flex items-center justify-between gap-3 border-2 border-[#0E0E0E] p-3 bg-[#F4F3EE]">
+          <div>
+            <p className="text-xs font-bold uppercase">
+              DRAFT 4 (2026) UPZONE PREVIEW
+            </p>
+            <p className="font-mono text-[10px] text-[#57554F]">
+              Switch พ.3-6 (FAR 7:1) → Draft พ.8-2 (FAR 10:1 · OSR 3.5%)
+            </p>
+          </div>
+          <Switch
+            checked={Boolean(plot.draft4Preview)}
+            onCheckedChange={onToggleDraft4}
+            aria-label="Draft 4 Upzone Preview"
+          />
+        </div>
 
         {/* Bold Plot Telemetry */}
         <div className="grid grid-cols-3 border-2 border-[#0E0E0E] divide-x-2 divide-[#0E0E0E] bg-[#F4F3EE]">
           <div className="p-2.5">
             <p className="font-mono text-[11px] font-bold text-[#57554F]">PLOT AREA</p>
             <p className="font-mono text-xl font-bold leading-tight mt-0.5">
-              {Math.round(rules.plotAreaSqm).toLocaleString()}
+              {Math.round(rules.plotAreaSqm).toLocaleString("en-US")}
               <span className="text-xs ml-0.5">m²</span>
             </p>
           </div>
@@ -169,7 +251,7 @@ export function LeftControlRail({
             </p>
           </div>
           <div className="p-2.5">
-            <p className="font-mono text-[11px] font-bold text-[#57554F]">TRANSIT</p>
+            <p className="font-mono text-[11px] font-bold text-[#57554F]">MRT TAO POON</p>
             <p className="font-mono text-xl font-bold leading-tight mt-0.5">
               {plot.transitDistanceM}
               <span className="text-xs ml-0.5">m</span>
@@ -180,12 +262,95 @@ export function LeftControlRail({
 
       <Separator />
 
-      {/* SECTION 02: BUILDING TYPE & ROAD WIDTH */}
+      {/* SECTION 02: ARCHITECTURAL BEAUTIFICATION & LIGHTING */}
+      <section className="p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5">
+            <Palette className="w-4 h-4" /> 02 // FACADE, SUN & FOLIAGE
+          </h2>
+          <Badge variant="outline" className="text-[10px]">
+            0.05MS GPU
+          </Badge>
+        </div>
+
+        {/* Material Palette */}
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              ["tropical_modern", "TROPICAL"],
+              ["brutalist_concrete", "BRUTALIST"],
+              ["glass_tower", "GLASS"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onChangePalette(id)}
+              className={`py-2 border-2 border-[#0E0E0E] font-mono text-xs font-bold cursor-pointer transition-colors ${
+                palette === id
+                  ? "bg-[#0E0E0E] text-[#FAF9F5]"
+                  : "bg-[#F4F3EE] text-[#0E0E0E] hover:bg-[#E7E5DD]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Time-of-Day Sun & Dusk Window Glow */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-xs font-bold">
+            <span className="flex items-center gap-1.5">
+              <Sun className="w-3.5 h-3.5" /> BANGKOK SUN & DUSK
+            </span>
+            <span className="text-[#D92B2B]">
+              {formatHour(hourOfDay)} {hourOfDay >= 17.5 ? "· DUSK GLOW" : "· DAY"}
+            </span>
+          </div>
+          <Slider
+            min={7}
+            max={20}
+            step={0.25}
+            value={[hourOfDay]}
+            onValueChange={([v]) => onChangeHour(v)}
+          />
+          <div className="flex justify-between font-mono text-[10px] text-[#57554F]">
+            <span>07:00 AM</span>
+            <span>12:00 NOON</span>
+            <span>17:30 GOLDEN</span>
+            <span>20:00 DUSK</span>
+          </div>
+        </div>
+
+        {/* Foliage + Rooftop Infinity Pool Switch */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2">
+            <Trees className="w-4 h-4 text-[#156E3B]" />
+            <div>
+              <p className="text-xs font-bold uppercase">
+                TROPICAL FOLIAGE & ROOFTOP POOL
+              </p>
+              <p className="font-mono text-[10px] text-[#57554F]">
+                Instanced trees on 50% soil + sky terraces
+              </p>
+            </div>
+          </div>
+          <Switch
+            checked={showFoliage}
+            onCheckedChange={onToggleFoliage}
+            aria-label="Tropical Foliage and Pool"
+          />
+        </div>
+      </section>
+
+      <Separator />
+
+      {/* SECTION 03: BUILDING TYPE & ROAD WIDTH */}
       <section className="p-5 space-y-5">
         <div className="flex items-center gap-2">
           <Building2 className="w-4 h-4" />
           <h2 className="text-base font-bold uppercase tracking-wider">
-            02 // BUILDING TYPE & ROAD
+            03 // BUILDING TYPE & ROAD
           </h2>
         </div>
 
@@ -251,7 +416,7 @@ export function LeftControlRail({
             FRONTING ROAD EDGES (CLICK TO TOGGLE CORNER LOT)
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {plot.polygonLngLat.map((_, idx) => {
+            {plot.polygonLngLat.slice(0, 12).map((_, idx) => {
               const isRoad = activeRoadIndices.has(idx);
               return (
                 <button
@@ -304,11 +469,11 @@ export function LeftControlRail({
 
       <Separator />
 
-      {/* SECTION 03: INTERACTIVE RULE SWITCHES (EACH VISIBLY MORPHS 3D ENVELOPE) */}
+      {/* SECTION 04: ACTIVE STATUTORY RULES */}
       <section className="p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold uppercase tracking-wider">
-            03 // ACTIVE STATUTORY RULES
+            04 // STATUTORY RULES
           </h2>
           <span className="font-mono text-[11px] text-[#57554F]">LIVE TOGGLE</span>
         </div>
@@ -371,11 +536,11 @@ export function LeftControlRail({
 
       <Separator />
 
-      {/* SECTION 04: FAR BONUS LEVERS (CLAUSES 52-57, HARD 20% CAP) */}
+      {/* SECTION 05: FAR BONUS LEVERS */}
       <section className="p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold uppercase tracking-wider">
-            04 // FAR BONUSES (CL. 52–57)
+            05 // FAR BONUSES (CL. 52–57)
           </h2>
           <Badge variant={rules.appliedBonusPct > 0 ? "pass" : "outline"}>
             +{rules.appliedBonusPct.toFixed(1)}% / 20% CAP
@@ -442,11 +607,11 @@ export function LeftControlRail({
 
       <Separator />
 
-      {/* SECTION 05: LIVE KARTAVIEW STREET-LEVEL IMAGERY */}
+      {/* SECTION 06: LIVE KARTAVIEW STREET-LEVEL IMAGERY */}
       <section className="p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5">
-            <Camera className="w-4 h-4" /> 05 // SITE STREET VIEW
+            <Camera className="w-4 h-4" /> 06 // SITE STREET VIEW
           </h2>
           <Badge variant="outline" className="text-[10px]">
             KARTAVIEW CC-BY-SA
@@ -483,6 +648,38 @@ export function LeftControlRail({
         ) : (
           <p className="font-mono text-xs text-[#57554F]">
             No KartaView captures in immediate 240m radius.
+          </p>
+        )}
+      </section>
+
+      <Separator />
+
+      {/* SECTION 07: DATASET DATES & PROVENANCE (EXPLICIT FRESHNESS DISCLOSURE) */}
+      <section className="p-5 space-y-3" data-testid="dataset-provenance-section">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5">
+            <Calendar className="w-4 h-4" /> 07 // DATASET DATES
+          </h2>
+          <Badge variant="pass" className="text-[10px]">
+            UTM 47N VERIFIED
+          </Badge>
+        </div>
+
+        {provenance ? (
+          <div className="border-2 border-[#0E0E0E] divide-y divide-[#0E0E0E]/30 bg-[#F4F3EE] font-mono text-[10px]">
+            {provenance.datasets.map((d) => (
+              <div key={d.layer} className="p-2 flex flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#0E0E0E]">{d.layer}</span>
+                  <span className="text-[#D92B2B] font-bold shrink-0">{d.datasetDate}</span>
+                </div>
+                <span className="text-[#57554F] truncate">{d.authority}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="font-mono text-[11px] text-[#57554F]">
+            Loading dataset provenance timestamps...
           </p>
         )}
       </section>

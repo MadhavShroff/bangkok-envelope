@@ -19,131 +19,180 @@ export const DEFAULT_FAR_BONUSES: FarBonusConfig = {
 };
 
 /**
- * Four real Bangkok Zone พ.4 test plots — every single coordinate verified
- * strictly inside official BMA B.E. 2556 พ.4-3 / พ.4-2 polygons (FAR 8:1, OSR 4.0%),
- * aligned with verified BMA ROAD_BMA legal road widths and MRT/ARL stations.
+ * Four 100% REAL official BMA surveyed Chanote parcels (`BMA_PARCEL_01`, edited 2026-01-20)
+ * strictly inside enacted B.E. 2556 Zone พ.3-6 (Bang Sue / MRT Tao Poon Interchange,
+ * FAR 7:1, OSR 4.5%; Draft 4 upzone พ.8-2 FAR 10:1).
+ * Verified 0% road overlap against BMA 1:1000 road curbs (`CPUD_Basemap_2568/MapServer/9`).
  */
 export const PRESET_PLOTS: PlotInput[] = [
   {
-    id: "asok-dindaeng-l-corner",
-    name: "Asok–Din Daeng L-Corner",
-    subzone: "พ.4-3",
-    zoneCode: "พ.4",
-    // Concave L-shaped ~3,000 m² corner plot strictly inside พ.4-3 south of Chaturathit facing Asok-Din Daeng Rd (34.5m)
+    id: "taopoon-pracharat-38608",
+    name: "Pracharat Sai 2 Parcel #38608",
+    subzone: "พ.3-6",
+    zoneCode: "พ.3",
+    draft4Preview: false,
+    parcelMeta: {
+      fid: 262132,
+      parcelNo: "38608",
+      landNo: "57",
+      surveyNo: "2653",
+      isOfficialParcel: true,
+    },
     polygonLngLat: [
-      [100.56410, 13.75162],
-      [100.56470, 13.75162],
-      [100.56470, 13.75191],
-      [100.56443, 13.75191],
-      [100.56443, 13.75215],
-      [100.56410, 13.75215],
+      [100.535733, 13.804637],
+      [100.535694, 13.804727],
+      [100.535425, 13.804816],
+      [100.535404, 13.804285],
+      [100.535525, 13.804248],
     ],
     roadEdges: [
       {
-        edgeIndex: 5, // west edge facing Asok-Din Daeng Rd
-        roadWidthM: 34.5,
-        roadName: "Asok–Din Daeng Rd (ถนนอโศก-ดินแดง)",
-        widthSource: "bma_road_width",
-      },
-      {
-        edgeIndex: 0, // south edge facing local side soi
-        roadWidthM: 10.0,
-        roadName: "Side Soi Connector",
+        edgeIndex: 1,
+        roadWidthM: 25.0,
+        roadName: "Pracharat Sai 2 Rd (ถนนประชาราษฎร์สาย 2)",
         widthSource: "bma_road_width",
       },
     ],
     buildingType: "condo",
-    avgUnitSizeSqm: 45,
-    transitDistanceM: 340,
+    avgUnitSizeSqm: 44,
+    transitDistanceM: 480,
     ruleToggles: { ...DEFAULT_RULE_TOGGLES },
     farBonuses: { ...DEFAULT_FAR_BONUSES },
   },
   {
-    id: "makkasan-inner-soi",
-    name: "Makkasan 8m Inner Soi",
-    subzone: "พ.4-2",
-    zoneCode: "พ.4",
-    // Irregular 5-vertex ~1,150 m² lot strictly inside พ.4-2 on an 8m narrow soi (<10m cliff!)
+    id: "taopoon-concave-7637",
+    name: "Krungthep–Nonthaburi L #7637",
+    subzone: "พ.3-6",
+    zoneCode: "พ.3",
+    draft4Preview: false,
+    parcelMeta: {
+      fid: 241014,
+      parcelNo: "7637",
+      landNo: "339",
+      surveyNo: "821",
+      isOfficialParcel: true,
+    },
+    // Real 20-vertex concave L-shaped Chanote parcel 305m N of MRT Tao Poon
     polygonLngLat: [
-      [100.55945, 13.75345],
-      [100.55983, 13.75348],
-      [100.55980, 13.75375],
-      [100.55960, 13.75379],
-      [100.55943, 13.75372],
+      [100.530629, 13.809056],
+      [100.530635, 13.808997],
+      [100.530807, 13.809008],
+      [100.530813, 13.808927],
+      [100.53064, 13.808927],
+      [100.530658, 13.808661],
+      [100.530991, 13.808689],
+      [100.530995, 13.808724],
+      [100.53087, 13.808734],
+      [100.530874, 13.808769],
+      [100.530878, 13.808805],
+      [100.530884, 13.808843],
+      [100.530887, 13.808879],
+      [100.530891, 13.80891],
+      [100.530897, 13.808947],
+      [100.530899, 13.808978],
+      [100.530904, 13.809019],
+      [100.53091, 13.809056],
+      [100.530911, 13.809084],
+      [100.530649, 13.809062],
     ],
     roadEdges: [
       {
-        edgeIndex: 0,
+        edgeIndex: 5,
+        roadWidthM: 25.0,
+        roadName: "Krungthep–Nonthaburi Rd (ถนนกรุงเทพ-นนทบุรี)",
+        widthSource: "bma_road_width",
+      },
+    ],
+    buildingType: "condo",
+    avgUnitSizeSqm: 42,
+    transitDistanceM: 305,
+    ruleToggles: { ...DEFAULT_RULE_TOGGLES },
+    farBonuses: { ...DEFAULT_FAR_BONUSES },
+  },
+  {
+    id: "taopoon-inner-soi-148053",
+    name: "Tao Poon 8m Inner Soi #148053",
+    subzone: "พ.3-6",
+    zoneCode: "พ.3",
+    draft4Preview: false,
+    parcelMeta: {
+      fid: 277500,
+      parcelNo: "148053",
+      landNo: "353",
+      surveyNo: "10799",
+      isOfficialParcel: true,
+    },
+    polygonLngLat: [
+      [100.532542, 13.80926],
+      [100.532481, 13.809256],
+      [100.532451, 13.809251],
+      [100.532426, 13.809247],
+      [100.532362, 13.809245],
+      [100.532244, 13.80923],
+      [100.532285, 13.808895],
+      [100.532587, 13.808947],
+      [100.532567, 13.809098],
+      [100.532549, 13.80926],
+    ],
+    roadEdges: [
+      {
+        edgeIndex: 6,
         roadWidthM: 8.0,
-        roadName: "Makkasan Local Soi (ซอยย่อยมักกะสัน)",
+        roadName: "Tao Poon Local Soi (ซอยย่อยเตาปูน)",
         widthSource: "bma_road_width",
       },
     ],
     buildingType: "condo",
     avgUnitSizeSqm: 38,
-    transitDistanceM: 390,
+    transitDistanceM: 380,
     ruleToggles: { ...DEFAULT_RULE_TOGGLES },
     farBonuses: { ...DEFAULT_FAR_BONUSES },
   },
   {
-    id: "phetchaburi-transit-superblock",
-    name: "Phetchaburi MRT Superblock",
-    subzone: "พ.4-3",
-    zoneCode: "พ.4",
-    // 6-vertex irregular ~4,200 m² transit-oriented site strictly inside พ.4-3 near MRT Phetchaburi
+    id: "taopoon-superblock-1601",
+    name: "Bang Sue Superblock #1601",
+    subzone: "พ.3-6",
+    zoneCode: "พ.3",
+    draft4Preview: false,
+    parcelMeta: {
+      fid: 262777,
+      parcelNo: "1601",
+      landNo: "66",
+      surveyNo: "120",
+      isOfficialParcel: true,
+    },
     polygonLngLat: [
-      [100.56422, 13.74925],
-      [100.56488, 13.74922],
-      [100.56495, 13.74962],
-      [100.56472, 13.74986],
-      [100.56430, 13.74984],
-      [100.56418, 13.74954],
+      [100.534343, 13.804042],
+      [100.534839, 13.804009],
+      [100.534984, 13.803989],
+      [100.535111, 13.804019],
+      [100.535397, 13.804016],
+      [100.535525, 13.804248],
+      [100.535404, 13.804285],
+      [100.53521, 13.804292],
+      [100.534917, 13.804312],
+      [100.534683, 13.804327],
+      [100.534357, 13.804345],
     ],
     roadEdges: [
       {
-        edgeIndex: 0,
-        roadWidthM: 30.0,
-        roadName: "Phetchaburi Rd (ถนนเพชรบุรี)",
+        edgeIndex: 5,
+        roadWidthM: 25.0,
+        roadName: "Pracharat Sai 2 / Thoet Damri Corridor",
         widthSource: "bma_road_width",
       },
     ],
     buildingType: "mixed_use",
-    avgUnitSizeSqm: 52,
-    transitDistanceM: 145,
+    avgUnitSizeSqm: 50,
+    transitDistanceM: 460,
     ruleToggles: { ...DEFAULT_RULE_TOGGLES },
     farBonuses: {
-      publicPlazaSqm: 260,
-      publicParkingStalls: 40,
+      publicPlazaSqm: 220,
+      publicParkingStalls: 35,
       rainwaterRetentionBonusPct: 5,
       greenBuildingTier: "gold",
       affordableHousingBonusPct: 0,
     },
-  },
-  {
-    id: "kamphaeng-phet-compact",
-    name: "Kamphaeng Phet Compact Lot",
-    subzone: "พ.4-2",
-    zoneCode: "พ.4",
-    // Tight ~360 m² urban infill lot strictly inside พ.4-2 on a 6m soi (tests walk-up breakpoint)
-    polygonLngLat: [
-      [100.56085, 13.75185],
-      [100.56105, 13.75185],
-      [100.56104, 13.75201],
-      [100.56084, 13.75200],
-    ],
-    roadEdges: [
-      {
-        edgeIndex: 0,
-        roadWidthM: 6.0,
-        roadName: "Kamphaeng Phet Local Alley",
-        widthSource: "bma_road_width",
-      },
-    ],
-    buildingType: "hotel",
-    avgUnitSizeSqm: 34,
-    transitDistanceM: 120,
-    ruleToggles: { ...DEFAULT_RULE_TOGGLES },
-    farBonuses: { ...DEFAULT_FAR_BONUSES },
   },
 ];
 
@@ -151,7 +200,7 @@ export interface NeighborhoodCoverageRow {
   id: string;
   name: string;
   zoneExample: string;
-  center: [number, number]; // [lng, lat]
+  center: [number, number];
   bma2569HeightPct: number;
   osmHeightPct: number;
   osmBuildingParts: number;
@@ -162,14 +211,25 @@ export interface NeighborhoodCoverageRow {
   verdict: string;
 }
 
-/**
- * Verified empirical Bangkok coverage data collected on 2026-12-03 from live
- * BMA CPUD ArcGIS 11.5, OpenStreetMap API v0.6, Overture 2026-11-18.0 S3, and KartaView 2.0.
- */
 export const BANGKOK_COVERAGE_MATRIX: NeighborhoodCoverageRow[] = [
   {
+    id: "taopoon-p36",
+    name: "Bang Sue / MRT Tao Poon (ACTIVE)",
+    zoneExample: "พ.3-6 (FAR 7, OSR 4.5% -> Draft 4 FAR 10)",
+    center: [100.5326, 13.8068],
+    bma2569HeightPct: 99.1,
+    osmHeightPct: 24.0,
+    osmBuildingParts: 3,
+    overtureBuildings: 1210,
+    arterialLanesPct: 88.0,
+    kartaviewPhotos: "391 (Jul 2026)",
+    bmaParcelsPublic: true,
+    verdict:
+      "SELECTED: 1,573 real surveyed BMA_PARCEL_01 Chanote plots, 100% WGS84 datum alignment, MRT Blue+Purple interchange, 136m skyline",
+  },
+  {
     id: "rama9-p4",
-    name: "Rama 9 / Asok–Din Daeng (ACTIVE)",
+    name: "Rama 9 / Asok–Din Daeng",
     zoneExample: "พ.4-2 / พ.4-3 (FAR 8, OSR 4%)",
     center: [100.5635, 13.7525],
     bma2569HeightPct: 98.8,
@@ -179,21 +239,7 @@ export const BANGKOK_COVERAGE_MATRIX: NeighborhoodCoverageRow[] = [
     arterialLanesPct: 96.2,
     kartaviewPhotos: "100+ (Oct 2026)",
     bmaParcelsPublic: false,
-    verdict: "SELECTED: Official พ.4 zone, 98.8% BMA 2026 heights, 96.2% arterial lanes, MRT/ARL 500m TOD",
-  },
-  {
-    id: "phayathai-p4",
-    name: "Phaya Thai / Ratchathewi",
-    zoneExample: "พ.4-2 (FAR 8, OSR 4%)",
-    center: [100.538, 13.758],
-    bma2569HeightPct: 99.5,
-    osmHeightPct: 25.2,
-    osmBuildingParts: 4,
-    overtureBuildings: 1138,
-    arterialLanesPct: 13.6,
-    kartaviewPhotos: "100+ (Oct 2026)",
-    bmaParcelsPublic: false,
-    verdict: "Highest BMA building height coverage (99.5%), fewer arterial lane tags in OSM",
+    verdict: "Strong BMA heights & lanes, but 0 public BMA_PARCEL_01 cadastral plots",
   },
   {
     id: "asok-p5",
@@ -205,9 +251,9 @@ export const BANGKOK_COVERAGE_MATRIX: NeighborhoodCoverageRow[] = [
     osmBuildingParts: 9,
     overtureBuildings: 975,
     arterialLanesPct: 95.6,
-    kartaviewPhotos: "100+ (Oct 2026)",
+    kartaviewPhotos: "300+ (Oct 2026)",
     bmaParcelsPublic: false,
-    verdict: "Top OSM height density (39.3%); zone is พ.5 primary CBD",
+    verdict: "Top OSM height density (39.3%); 0 public BMA parcels",
   },
   {
     id: "silom-p5",
@@ -219,9 +265,9 @@ export const BANGKOK_COVERAGE_MATRIX: NeighborhoodCoverageRow[] = [
     osmBuildingParts: 299,
     overtureBuildings: 1022,
     arterialLanesPct: 82.1,
-    kartaviewPhotos: "100+ (Oct 2026)",
+    kartaviewPhotos: "205 (Oct 2026)",
     bmaParcelsPublic: false,
-    verdict: "Richest OSM 3D landmarks (299 building:parts, 314m Mahanakhon)",
+    verdict: "Richest OSM 3D landmarks (299 building:parts); 0 public BMA parcels",
   },
   {
     id: "thonglor-y9",
@@ -233,8 +279,8 @@ export const BANGKOK_COVERAGE_MATRIX: NeighborhoodCoverageRow[] = [
     osmBuildingParts: 0,
     overtureBuildings: 1196,
     arterialLanesPct: 39.1,
-    kartaviewPhotos: "100+ (Oct 2026)",
+    kartaviewPhotos: "207 (Oct 2026)",
     bmaParcelsPublic: false,
-    verdict: "Avoid for OSM-only (3.4% heights); requires BMA BUILDING_2569 backfill",
+    verdict: "Poor OSM height coverage (3.4%); 0 public BMA parcels",
   },
 ];

@@ -5,12 +5,15 @@ import type {
   BuildingType,
   FarBonusConfig,
   LngLat,
+  MaterialPalette,
+  ParcelMeta,
   PlotInput,
   RuleToggles,
 } from "@/engine/types";
 import { PRESET_PLOTS } from "@/engine/presets";
 import { runFeasibilityHybridOpt } from "@/engine/pipelines";
 import { BangkokViewport3D } from "@/components/BangkokViewport3D";
+import { IsolatedTurntable3D } from "@/components/IsolatedTurntable3D";
 import { LeftControlRail } from "@/components/LeftControlRail";
 import { RightConceptRail } from "@/components/RightConceptRail";
 import { CoverageMapView } from "@/components/CoverageMapView";
@@ -18,7 +21,7 @@ import { PipelineBenchmarkView } from "@/components/PipelineBenchmarkView";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Pencil } from "lucide-react";
+import { Pencil, RotateCw } from "lucide-react";
 
 type TopTab = "studio" | "coverage" | "pipelines";
 
@@ -29,7 +32,13 @@ export function BangkokStudioApp() {
   const [isDraggingVertex, setIsDraggingVertex] = useState<boolean>(false);
   const [topTab, setTopTab] = useState<TopTab>("studio");
 
-  // Run exact Bangkok Zone พ.4 solver synchronously (<8ms full, ~5ms drag)
+  // v0.2 Beautification, Turntable & Draft 4 Sensitivity State
+  const [palette, setPalette] = useState<MaterialPalette>("tropical_modern");
+  const [hourOfDay, setHourOfDay] = useState<number>(14.5);
+  const [showFoliage, setShowFoliage] = useState<boolean>(true);
+  const [isTurntableMode, setIsTurntableMode] = useState<boolean>(false);
+
+  // Run exact Bangkok Zone พ.3-6 solver synchronously (0.5-3ms on all real parcels!)
   const result = useMemo(() => {
     const strategyOrder = [
       "max_yield",
@@ -39,15 +48,10 @@ export function BangkokStudioApp() {
     if (isDraggingVertex) {
       const only = strategyOrder[activeConceptIndex] ?? "max_yield";
       const fast = runFeasibilityHybridOpt(plot, { onlyStrategy: only });
-      // Pad concepts array cleanly during drag so UI stays index-stable
       const placeholder = fast.concepts[0];
       return {
         ...fast,
-        concepts: [
-          only === "max_yield" ? placeholder : placeholder,
-          only === "terraced_courtyard" ? placeholder : placeholder,
-          only === "sub_threshold" ? placeholder : placeholder,
-        ],
+        concepts: [placeholder, placeholder, placeholder],
       };
     }
     return runFeasibilityHybridOpt(plot);
@@ -58,9 +62,41 @@ export function BangkokStudioApp() {
 
   const handleSelectPreset = useCallback((preset: PlotInput) => {
     setIsDrawing(false);
-    setPlot(preset);
+    setPlot((prev) => ({ ...preset, draft4Preview: prev.draft4Preview }));
     setActiveConceptIndex(0);
   }, []);
+
+  const handleSelectOfficialParcel = useCallback(
+    (payload: {
+      polygonLngLat: LngLat[];
+      parcelMeta: ParcelMeta;
+      inP36: boolean;
+      autoSnapRoad: { edgeIndex: number; roadWidthM: number; roadName: string };
+      transitDistanceM: number;
+    }) => {
+      setIsDrawing(false);
+      setIsDraggingVertex(false);
+      setPlot((prev) => ({
+        ...prev,
+        id: `parcel-${payload.parcelMeta.fid ?? Date.now()}`,
+        name: `Chanote Parcel #${payload.parcelMeta.parcelNo || payload.parcelMeta.fid}`,
+        subzone: payload.inP36 ? "พ.3-6" : "พ.3 (Adj.)",
+        parcelMeta: payload.parcelMeta,
+        polygonLngLat: payload.polygonLngLat,
+        roadEdges: [
+          {
+            edgeIndex: payload.autoSnapRoad.edgeIndex,
+            roadWidthM: payload.autoSnapRoad.roadWidthM,
+            roadName: payload.autoSnapRoad.roadName,
+            widthSource: "bma_road_width",
+          },
+        ],
+        transitDistanceM: payload.transitDistanceM,
+      }));
+      setActiveConceptIndex(0);
+    },
+    []
+  );
 
   const handleUpdatePolygon = useCallback(
     (
@@ -91,6 +127,7 @@ export function BangkokStudioApp() {
           ...prev,
           id: opts?.autoSnapRoad ? `custom-${Date.now()}` : prev.id,
           name: opts?.autoSnapRoad ? "Custom Drawn Plot" : prev.name,
+          parcelMeta: opts?.autoSnapRoad ? undefined : prev.parcelMeta,
           polygonLngLat: newRing,
           roadEdges: nextRoads,
           transitDistanceM: opts?.transitDistanceM ?? prev.transitDistanceM,
@@ -114,7 +151,6 @@ export function BangkokStudioApp() {
           ],
         };
       }
-      // Find widest road edge and update it
       let bestIdx = 0;
       for (let i = 1; i < prev.roadEdges.length; i++) {
         if (prev.roadEdges[i].roadWidthM > prev.roadEdges[bestIdx].roadWidthM) {
@@ -132,7 +168,7 @@ export function BangkokStudioApp() {
     setPlot((prev) => {
       const exists = prev.roadEdges.some((r) => r.edgeIndex === edgeIndex);
       if (exists) {
-        if (prev.roadEdges.length <= 1) return prev; // keep at least 1 road edge
+        if (prev.roadEdges.length <= 1) return prev;
         return {
           ...prev,
           roadEdges: prev.roadEdges.filter((r) => r.edgeIndex !== edgeIndex),
@@ -171,6 +207,10 @@ export function BangkokStudioApp() {
     }));
   }, []);
 
+  const handleToggleDraft4 = useCallback(() => {
+    setPlot((prev) => ({ ...prev, draft4Preview: !prev.draft4Preview }));
+  }, []);
+
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F4F3EE] text-[#0E0E0E]">
       {/* TOP BRUTALIST STUDIO HEADER */}
@@ -179,10 +219,12 @@ export function BangkokStudioApp() {
           <div className="w-4 h-8 bg-[#D92B2B] border-2 border-[#0E0E0E] shrink-0" />
           <div className="min-w-0">
             <h1 className="text-xl md:text-2xl font-bold uppercase tracking-tight leading-none truncate">
-              BKK // พ.4 ENVELOPE
+              BKK // พ.3-6 ENVELOPE
             </h1>
             <p className="font-mono text-[11px] font-bold text-[#57554F] uppercase tracking-wider mt-0.5 hidden sm:block">
-              BANGKOK B.E. 2556 ZONE พ.4 · MR 55 · MR 33 · BMA 2544
+              {plot.draft4Preview
+                ? "DRAFT 4 PREVIEW (พ.8-2 · FAR 10:1 · OSR 3.5%) · TAO POON UTM 47N"
+                : "ENACTED B.E. 2556 ZONE พ.3-6 (FAR 7:1 · OSR 4.5%) · TAO POON UTM 47N"}
             </p>
           </div>
         </div>
@@ -194,7 +236,7 @@ export function BangkokStudioApp() {
         >
           <TabsList>
             <TabsTrigger value="studio">3D STUDIO</TabsTrigger>
-            <TabsTrigger value="coverage">COVERAGE MAP</TabsTrigger>
+            <TabsTrigger value="coverage">DATA & DATES</TabsTrigger>
             <TabsTrigger value="pipelines">PIPELINES</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -211,17 +253,29 @@ export function BangkokStudioApp() {
             className="text-xs py-1 px-2.5"
             suppressHydrationWarning
           >
-            {result.timings.totalMs.toFixed(1)} MS · 0.00% AREA DRIFT
+            {result.timings.totalMs.toFixed(1)} MS · EPSG:32647
           </Badge>
           {topTab === "studio" && (
-            <Button
-              size="sm"
-              variant={isDrawing ? "accent" : "default"}
-              onClick={() => setIsDrawing((v) => !v)}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              {isDrawing ? "DRAWING" : "DRAW PLOT"}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant={isTurntableMode ? "accent" : "outline"}
+                onClick={() => setIsTurntableMode((v) => !v)}
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                {isTurntableMode ? "CITY MAP" : "TURNTABLE"}
+              </Button>
+              {!isTurntableMode && (
+                <Button
+                  size="sm"
+                  variant={isDrawing ? "accent" : "default"}
+                  onClick={() => setIsDrawing((v) => !v)}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  {isDrawing ? "DRAWING" : "DRAW PLOT"}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </header>
@@ -234,6 +288,9 @@ export function BangkokStudioApp() {
               plot={plot}
               result={result}
               isDrawing={isDrawing}
+              palette={palette}
+              hourOfDay={hourOfDay}
+              showFoliage={showFoliage}
               onSelectPreset={handleSelectPreset}
               onToggleDrawing={setIsDrawing}
               onChangeBuildingType={handleChangeBuildingType}
@@ -242,17 +299,43 @@ export function BangkokStudioApp() {
               onChangeAvgUnitSize={handleChangeAvgUnitSize}
               onToggleRule={handleToggleRule}
               onUpdateFarBonus={handleUpdateFarBonus}
+              onToggleDraft4={handleToggleDraft4}
+              onChangePalette={setPalette}
+              onChangeHour={setHourOfDay}
+              onToggleFoliage={() => setShowFoliage((v) => !v)}
             />
 
-            <BangkokViewport3D
-              plot={plot}
-              result={result}
-              activeConcept={activeConcept}
-              activeConceptIndex={activeConceptIndex}
-              isDrawing={isDrawing}
-              onToggleDrawing={setIsDrawing}
-              onUpdatePolygon={handleUpdatePolygon}
-            />
+            {isTurntableMode ? (
+              <IsolatedTurntable3D
+                result={result}
+                activeConcept={activeConcept}
+                activeConceptIndex={activeConceptIndex}
+                palette={palette}
+                hourOfDay={hourOfDay}
+                showFoliage={showFoliage}
+                onChangePalette={setPalette}
+                onChangeHour={setHourOfDay}
+                onToggleFoliage={() => setShowFoliage((v) => !v)}
+                onExitTurntable={() => setIsTurntableMode(false)}
+              />
+            ) : (
+              <BangkokViewport3D
+                plot={plot}
+                result={result}
+                activeConcept={activeConcept}
+                activeConceptIndex={activeConceptIndex}
+                palette={palette}
+                hourOfDay={hourOfDay}
+                showFoliage={showFoliage}
+                showDraft4={Boolean(plot.draft4Preview)}
+                isDrawing={isDrawing}
+                onToggleDrawing={setIsDrawing}
+                onToggleDraft4={handleToggleDraft4}
+                onEnterTurntable={() => setIsTurntableMode(true)}
+                onSelectOfficialParcel={handleSelectOfficialParcel}
+                onUpdatePolygon={handleUpdatePolygon}
+              />
+            )}
 
             <RightConceptRail
               result={result}

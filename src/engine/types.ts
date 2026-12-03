@@ -1,8 +1,10 @@
 export type LngLat = [number, number]; // [lng, lat]
-export type Vec2 = [number, number]; // [xEastMeters, yNorthMeters]
+export type Vec2 = [number, number]; // [xEastMeters, yNorthMeters] in Anchored UTM 47N (EPSG:32647)
 export type Vec3 = [number, number, number]; // [xEast, yNorth, zUp]
 
 export type BuildingType = "condo" | "office" | "hotel" | "mixed_use";
+export type ZoneCode = "พ.3" | "พ.4";
+export type MaterialPalette = "tropical_modern" | "brutalist_concrete" | "glass_tower";
 
 export type BreakpointTier =
   | "UNBUILDABLE"
@@ -31,21 +33,31 @@ export interface RuleToggles {
 export interface FarBonusConfig {
   publicPlazaSqm: number; // Clause 53: bonus GFA <= 5x plaza area
   publicParkingStalls: number; // Clause 54: <= 30 sqm/stall (within 500m transit, exempt FAR & OSR)
-  rainwaterRetentionBonusPct: number; // Clause 55: 0, 5, 10, 15, 20
-  greenBuildingTier: "none" | "certified" | "silver" | "gold" | "platinum"; // Clause 56: 0, 5, 10, 15, 20
+  rainwaterRetentionBonusPct: number; // Clause 55: 0..20
+  greenBuildingTier: "none" | "certified" | "silver" | "gold" | "platinum"; // Clause 56: 0..20
   affordableHousingBonusPct: number; // Clause 52: 0..20
+}
+
+export interface ParcelMeta {
+  fid?: number;
+  parcelNo?: string;
+  landNo?: string;
+  surveyNo?: string;
+  isOfficialParcel: boolean;
 }
 
 export interface PlotInput {
   id: string;
   name: string;
-  subzone: string; // e.g. "พ.4-3" or "พ.4-2"
-  zoneCode: "พ.4"; // Scope: Zone พ.4 done properly (B.E. 2556 Cl. 21)
+  subzone: string; // e.g. "พ.3-6"
+  zoneCode: ZoneCode; // Enacted B.E. 2556: พ.3 (Cl. 20: FAR 7, OSR 4.5%)
+  draft4Preview?: boolean; // Optional sensitivity toggle: Draft 4 พ.8-2 (FAR 10, OSR 3.5%)
+  parcelMeta?: ParcelMeta;
   polygonLngLat: LngLat[]; // open ring (first != last), >= 3 pts
-  roadEdges: RoadEdgeInput[]; // 1+ edges fronting public roads
+  roadEdges: RoadEdgeInput[];
   buildingType: BuildingType;
-  avgUnitSizeSqm: number; // Condo only: triggers 60m² parking cliff (BMA 2544 Cl. 83/84)
-  transitDistanceM: number; // distance to nearest MRT/BTS/ARL platform (500m TOD rule Cl. 37 & 54)
+  avgUnitSizeSqm: number; // Condo 60m² parking cliff
+  transitDistanceM: number; // 500m TOD rule (Cl. 37 & 54)
   ruleToggles: RuleToggles;
   farBonuses: FarBonusConfig;
 }
@@ -59,8 +71,9 @@ export interface SetbackProfile {
 }
 
 export interface RuleEvaluation {
-  zoneCode: "พ.4";
+  zoneCode: ZoneCode;
   subzone: string;
+  lawRegimeLabel: string;
   plotAreaSqm: number;
   plotPerimeterM: number;
   primaryRoadWidthM: number;
@@ -68,55 +81,62 @@ export interface RuleEvaluation {
   frontageWidthM: number;
   isCornerLot: boolean;
 
-  // Density (B.E. 2556 Cl. 21 + Cl. 52-57)
+  // Density (B.E. 2556 Cl. 20/21 + Cl. 52-57)
   baseFar: number;
   rawBonusPct: number;
   appliedBonusPct: number; // hard capped at 20% (Cl. 57)
   effectiveFar: number;
   maxFarGfaSqm: number;
-  exemptPublicParkingGfaSqm: number; // Cl. 54 within 500m transit
+  exemptPublicParkingGfaSqm: number;
+  tdrReceivingEligible: boolean; // พ.3 within 500m of transit!
 
-  // Open Space (B.E. 2556 OSR 4% vs BMA 2544 Cl. 52 30%/10%)
-  osrPct: number; // 4.0%
+  // Open Space
+  osrPct: number;
   minOpenSpaceByBmaPct: number; // 30% res/mixed, 10% pure commercial
   minOpenSpaceByBmaSqm: number;
   minOpenSpaceByOsrAtMaxFarSqm: number;
-  bindingMinOpenSpaceSqm: number; // max(BMA Cl. 52, OSR * GFA)
-  minPermeableSoilSqm: number; // >= 50% of OSR
+  bindingMinOpenSpaceSqm: number;
+  minPermeableSoilSqm: number;
 
   // Legal Cliffs (MR 33 / MR 50 / BMA 2544)
   highRiseAllowed: boolean;
   highRiseBlockReason: string | null;
   extraLargeAllowed: boolean;
-  maxGfaByRoadCapSqm: number; // <10m => <10,000; 10-18m => 30,000; >=18m => Infinity
-  maxHeightByLawM: number; // <10m road or <12m frontage => 22.9m; else unconstrained by flat cap (governed by 2:1 + FAR)
+  maxGfaByRoadCapSqm: number;
+  maxHeightByLawM: number;
   setbacks: SetbackProfile;
 
   // Floor-to-floor & parking
-  minFloorToFloorM: number; // MR 55 Cl. 22
+  minFloorToFloorM: number;
   groundFloorHeightM: number;
   typicalFloorHeightM: number;
   parkingFormulaLabel: string;
-  condoParkingCliffTriggered: boolean; // avgUnitSizeSqm >= 60
+  condoParkingCliffTriggered: boolean;
 
   // Transit TOD
   withinTransit500m: boolean;
 }
 
 export interface FloorSlice {
-  floorIndex: number; // 0 = Ground (Level 1)
-  elevationM: number; // bottom z
-  topElevationM: number; // top z (elevationM + floorHeightM)
+  floorIndex: number;
+  elevationM: number;
+  topElevationM: number;
   floorHeightM: number;
-  program: "retail_lobby" | "parking_podium" | "amenity_deck" | "residential" | "office" | "hotel" | "mechanical";
-  polygons: Vec2[][]; // outer rings in local meters (CCW)
-  areaSqm: number; // exact shoelace sum of polygons
+  program:
+    | "retail_lobby"
+    | "parking_podium"
+    | "amenity_deck"
+    | "residential"
+    | "office"
+    | "hotel"
+    | "mechanical";
+  polygons: Vec2[][];
+  areaSqm: number;
   effectiveSetbackM: number;
   clippedBy2to1: boolean;
 }
 
 export interface HalfSpacePlane3D {
-  // nx*x + ny*y + nz*z <= d
   nx: number;
   ny: number;
   nz: number;
@@ -125,11 +145,10 @@ export interface HalfSpacePlane3D {
 }
 
 export interface EnvelopeMeshData {
-  // Flat arrays for zero-GC Three.js BufferGeometry creation
   positions: Float32Array;
   normals: Float32Array;
-  edgePositions: Float32Array; // crisp crease wireframe (dihedral > 15 deg)
-  skyPlanePositions: Float32Array; // visual 2:1 sloped cutting plane quads
+  edgePositions: Float32Array;
+  skyPlanePositions: Float32Array;
   maxEnvelopeHeightM: number;
   envelopeVolumeM3: number;
   groundBuildablePolygons: Vec2[][];
@@ -164,17 +183,17 @@ export interface ConceptDesign {
   floorCount: number;
   podiumFloors: number;
   towerFloors: number;
-  roofDeckHeightM: number; // MR 33 trigger height (top slab)
-  topHeightM: number; // MR 55 Cl. 44 2:1 plane height (incl. crown/MEP)
-  footprintSqm: number; // max single floor / ground coverage
+  roofDeckHeightM: number;
+  topHeightM: number;
+  footprintSqm: number;
   siteCoveragePct: number;
-  totalFarGfaSqm: number; // exact sum of FAR-counted floors (incl. indoor parking!)
-  parkingGfaSqm: number; // indoor parking area (counted inside FAR unless Cl. 54 exempt)
-  netUsableSqm: number; // sellable / leasable non-parking GFA
+  totalFarGfaSqm: number;
+  parkingGfaSqm: number;
+  netUsableSqm: number;
   achievedFar: number;
   openSpaceSqm: number;
   openSpacePctOfPlot: number;
-  achievedOsrPct: number; // openSpace / totalFarGfa * 100
+  achievedOsrPct: number;
   permeableSoilSqm: number;
   estimatedUnits: number;
   parkingRequired: number;
@@ -206,7 +225,9 @@ export interface PipelineTimings {
 
 export interface FeasibilityResult {
   originLngLat: LngLat;
-  plotLocal: Vec2[];
+  plotCenterLocal: Vec2; // centroid in anchored UTM 47N local meters
+  plotLocal: Vec2[]; // plot vertices in anchored UTM 47N local meters (centered at plotCenterLocal for engine, or anchored)
+  plotAnchoredUtm: Vec2[]; // plot vertices relative to fixed ZONE_ANCHOR_UTM
   rules: RuleEvaluation;
   envelope: EnvelopeMeshData;
   concepts: ConceptDesign[];

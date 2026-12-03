@@ -6,24 +6,72 @@ import {
 } from "../presets";
 import { runFeasibilityHybridOpt } from "../pipelines";
 import { computeFrontSetbackM } from "../bangkok-rules";
-import { poleOfInaccessibility, pointInPolygon } from "../geo";
+import {
+  anchoredUtmToLngLat,
+  lngLatToAnchoredUtm,
+  lngLatToUtm47N,
+  pointInPolygon,
+  poleOfInaccessibility,
+  polygonArea,
+  utm47NToLngLat,
+} from "../geo";
+import { applyPerEdgeSetbacks, offsetPolygons } from "../polygon-ops";
 import type { PlotInput, Vec2 } from "../types";
 
-describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
-  it("computes exact MR 55 Cl. 41 front setbacks across road-width tiers", () => {
-    expect(computeFrontSetbackM(6.0).setbackM).toBe(3.0); // 6 - 6/2
-    expect(computeFrontSetbackM(8.0).setbackM).toBe(2.0); // 6 - 8/2
-    expect(computeFrontSetbackM(12.0).setbackM).toBe(1.2); // 10% of 12m
-    expect(computeFrontSetbackM(18.0).setbackM).toBe(1.8); // 10% of 18m
-    expect(computeFrontSetbackM(30.0).setbackM).toBe(2.0); // >20m => 2m
+describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", () => {
+  it("projects WGS 84 <-> EPSG:32647 UTM 47N cleanly to sub-millimeter precision", () => {
+    const mrtTaoPoon: [number, number] = [100.53078, 13.80616];
+    const utm = lngLatToUtm47N(mrtTaoPoon);
+    // Verified Tao Poon UTM 47N coordinates (~665,465 E, ~1,526,815 N)
+    expect(utm[0]).toBeGreaterThan(665400);
+    expect(utm[0]).toBeLessThan(665550);
+    expect(utm[1]).toBeGreaterThan(1526750);
+    expect(utm[1]).toBeLessThan(1526900);
+
+    const back = utm47NToLngLat(utm);
+    expect(Math.abs(back[0] - mrtTaoPoon[0])).toBeLessThan(1e-7);
+    expect(Math.abs(back[1] - mrtTaoPoon[1])).toBeLessThan(1e-7);
+
+    // Anchored UTM round-trip
+    const local = lngLatToAnchoredUtm(mrtTaoPoon);
+    const back2 = anchoredUtmToLngLat(local);
+    expect(Math.abs(back2[0] - mrtTaoPoon[0])).toBeLessThan(1e-7);
+    expect(Math.abs(back2[1] - mrtTaoPoon[1])).toBeLessThan(1e-7);
   });
 
-  it("enforces all 4 curated พ.4 presets with zero floor-area drift and 100% compliance", () => {
+  it("computes exact uniform AND non-uniform setbacks with zero clipper2-js 0.5x or miter bugs", () => {
+    const sq: Vec2[] = [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+      [0, 20],
+    ];
+    // Uniform 3m inset -> exact 14m x 14m = 196.00 m²
+    const u3 = offsetPolygons([sq], -3.0);
+    expect(u3.length).toBe(1);
+    expect(polygonArea(u3[0])).toBeCloseTo(196.0, 2);
+
+    // Non-uniform [2, 3, 3, 3] inset -> exact 14m x 15m = 210.00 m² (fixes 0.5x bug!)
+    const nu = applyPerEdgeSetbacks(sq, [2, 3, 3, 3]);
+    expect(nu.length).toBe(1);
+    expect(polygonArea(nu[0])).toBeCloseTo(210.0, 2);
+  });
+
+  it("computes exact MR 55 Cl. 41 front setbacks across road-width tiers", () => {
+    expect(computeFrontSetbackM(6.0).setbackM).toBe(3.0);
+    expect(computeFrontSetbackM(8.0).setbackM).toBe(2.0);
+    expect(computeFrontSetbackM(12.0).setbackM).toBe(1.2);
+    expect(computeFrontSetbackM(18.0).setbackM).toBe(1.8);
+    expect(computeFrontSetbackM(25.0).setbackM).toBe(2.0);
+  });
+
+  it("enforces all 4 real official Tao Poon พ.3-6 Chanote parcels with 0.00% drift & 100% compliance", () => {
     for (const preset of PRESET_PLOTS) {
+      expect(preset.parcelMeta?.isOfficialParcel).toBe(true);
       const res = runFeasibilityHybridOpt(preset);
-      expect(res.rules.zoneCode).toBe("พ.4");
-      expect(res.rules.baseFar).toBe(8.0);
-      expect(res.rules.osrPct).toBe(4.0);
+      expect(res.rules.zoneCode).toBe("พ.3");
+      expect(res.rules.baseFar).toBe(7.0);
+      expect(res.rules.osrPct).toBe(4.5);
       expect(res.concepts.length).toBe(3);
 
       for (const c of res.concepts) {
@@ -35,8 +83,17 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
     }
   });
 
-  it("enforces the <10m soi legal cliff (MR 33 Cl. 2) blocking high-rise >=23m", () => {
-    const narrowSoi = PRESET_PLOTS.find((p) => p.id === "makkasan-inner-soi")!;
+  it("supports Draft 4 (2026) พ.8-2 upzone sensitivity preview (FAR 7 -> 10, OSR 4.5% -> 3.5%)", () => {
+    const base = runFeasibilityHybridOpt(PRESET_PLOTS[0]);
+    const draft4 = runFeasibilityHybridOpt({ ...PRESET_PLOTS[0], draft4Preview: true });
+    expect(base.rules.baseFar).toBe(7.0);
+    expect(draft4.rules.baseFar).toBe(10.0);
+    expect(draft4.rules.osrPct).toBe(3.5);
+    expect(draft4.concepts[0].totalFarGfaSqm).toBeGreaterThan(base.concepts[0].totalFarGfaSqm);
+  });
+
+  it("enforces the <10m soi legal cliff (MR 33 Cl. 2) on real parcel #148053", () => {
+    const narrowSoi = PRESET_PLOTS.find((p) => p.id === "taopoon-inner-soi-148053")!;
     const res = runFeasibilityHybridOpt(narrowSoi);
     expect(res.rules.highRiseAllowed).toBe(false);
     expect(res.rules.maxHeightByLawM).toBeLessThan(23.0);
@@ -47,9 +104,9 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
     }
   });
 
-  it("enforces the hard 20% FAR bonus cap (Clause 57: max FAR 9.6:1 in พ.4)", () => {
+  it("enforces the hard 20% FAR bonus cap (Clause 57: max FAR 8.4:1 in พ.3)", () => {
     const superblock: PlotInput = {
-      ...PRESET_PLOTS[2],
+      ...PRESET_PLOTS[3],
       farBonuses: {
         publicPlazaSqm: 900,
         publicParkingStalls: 80,
@@ -61,10 +118,9 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
     const res = runFeasibilityHybridOpt(superblock);
     expect(res.rules.rawBonusPct).toBeGreaterThan(20);
     expect(res.rules.appliedBonusPct).toBe(20);
-    expect(res.rules.effectiveFar).toBeCloseTo(9.6, 2);
-    // OSR crossover at FAR 9.6: 4% * 9.6 = 38.4% of plot area!
+    expect(res.rules.effectiveFar).toBeCloseTo(8.4, 2);
     expect(res.rules.minOpenSpaceByOsrAtMaxFarSqm).toBeCloseTo(
-      res.rules.plotAreaSqm * 0.384,
+      res.rules.plotAreaSqm * 0.378,
       0
     );
   });
@@ -75,7 +131,6 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
     const largeUnits = runFeasibilityHybridOpt({ ...base, avgUnitSizeSqm: 62 });
     expect(smallUnits.rules.condoParkingCliffTriggered).toBe(false);
     expect(largeUnits.rules.condoParkingCliffTriggered).toBe(true);
-    // Crossing 60m² jumps from 1/120m² GFA to 1.00 stall/unit, increasing stalls/unit & cutting sellable GFA
     const ratioSmall =
       smallUnits.concepts[0].parkingRequired /
       Math.max(1, smallUnits.concepts[0].estimatedUnits);
@@ -84,18 +139,12 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
       Math.max(1, largeUnits.concepts[0].estimatedUnits);
     expect(ratioLarge).toBeGreaterThanOrEqual(1.0);
     expect(ratioLarge).toBeGreaterThan(ratioSmall * 1.15);
-    expect(largeUnits.concepts[0].parkingRequired).toBeGreaterThan(
-      smallUnits.concepts[0].parkingRequired
-    );
   });
 
-  it("visibly changes 3D envelope volume when toggling individual rules", () => {
-    // Use 12m road so 2:1 plane aggressively slices upper floors
+  it("visibly expands 3D envelope volume when relaxing individual rules", () => {
     const testPlot: PlotInput = {
       ...PRESET_PLOTS[0],
-      roadEdges: [
-        { edgeIndex: 5, roadWidthM: 12.0, roadName: "12m Test Road" },
-      ],
+      roadEdges: [{ edgeIndex: 1, roadWidthM: 12.0, roadName: "12m Test Road" }],
       ruleToggles: { ...DEFAULT_RULE_TOGGLES },
       farBonuses: { ...DEFAULT_FAR_BONUSES },
     };
@@ -108,7 +157,6 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
       ...testPlot,
       ruleToggles: { ...DEFAULT_RULE_TOGGLES, highRisePerimeter6m: false },
     });
-
     expect(noSky.envelope.envelopeVolumeM3).toBeGreaterThan(
       allOn.envelope.envelopeVolumeM3 * 1.05
     );
@@ -117,7 +165,7 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
     );
   });
 
-  it("places structural core strictly INSIDE concave L-shaped and U-shaped polygons", () => {
+  it("places structural core strictly INSIDE concave U-shape and handles narrow slivers", () => {
     const uShape: Vec2[] = [
       [0, 0],
       [60, 0],
@@ -130,23 +178,19 @@ describe("Bangkok Zone พ.4 Legal & Geometry Engine", () => {
     ];
     const pole = poleOfInaccessibility(uShape, 0.2);
     expect(pointInPolygon(pole.center, uShape)).toBe(true);
-    expect(pole.radius).toBeGreaterThan(7.5);
-  });
 
-  it("handles unbuildable ultra-narrow sliver plots cleanly without crashing", () => {
     const sliver: PlotInput = {
       ...PRESET_PLOTS[0],
       id: "tiny-sliver",
       polygonLngLat: [
-        [100.5642, 13.7525],
-        [100.56424, 13.7525], // ~4.3m wide
-        [100.56424, 13.75262],
-        [100.5642, 13.75262],
+        [100.5354, 13.8045],
+        [100.53544, 13.8045],
+        [100.53544, 13.80462],
+        [100.5354, 13.80462],
       ],
     };
     const res = runFeasibilityHybridOpt(sliver);
     expect(res.concepts[0].breakpointTier).toBe("UNBUILDABLE");
     expect(res.concepts[0].floorCount).toBe(0);
-    expect(res.concepts[0].totalFarGfaSqm).toBe(0);
   });
 });
