@@ -26,7 +26,14 @@ import {
   buildElevatedInfraGroup,
   type ContextMeshBundle,
   type ElevatedInfraBundle,
+  type IndexedBuilding,
 } from "@/engine/context-mesh-builder";
+import {
+  createLivingBangkokScene,
+  type LivingSceneBundle,
+} from "@/engine/living-scene";
+import { unionParcelsLngLat } from "@/engine/polygon-ops";
+import { fetchProtectedSceneLayer } from "@/lib/scene-client";
 import {
   ZONE_ANCHOR_LNGLAT,
   ZONE_MERIDIAN_CONVERGENCE_RAD,
@@ -36,6 +43,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+  AlertTriangle,
   Box,
   Compass,
   Eye,
@@ -44,12 +52,15 @@ import {
   Map as MapIcon,
   MousePointerClick,
   Pencil,
+  PlusSquare,
   RotateCcw,
   RotateCw,
   Scissors,
+  Sparkles,
   Train,
   X,
 } from "lucide-react";
+import { Slider } from "@/components/ui/slider";
 
 interface BmaRoadFeature {
   properties: {
@@ -63,7 +74,7 @@ interface BmaRoadFeature {
   };
 }
 
-export type MapInteractionMode = "select" | "draw" | "hide_building";
+export type MapInteractionMode = "select" | "assemble" | "draw" | "hide_building";
 
 interface BangkokViewport3DProps {
   plot: PlotInput;
@@ -201,11 +212,13 @@ export function BangkokViewport3D({
     conceptGroup: THREE.Group;
     contextGroup: THREE.Group;
     infraGroup: THREE.Group;
+    livingGroup: THREE.Group;
     sunLight: THREE.DirectionalLight | null;
     hemiLight: THREE.HemisphereLight | null;
     conceptBuilt: BuiltConceptScene | null;
     contextBundle: ContextMeshBundle | null;
     infraBundle: ElevatedInfraBundle | null;
+    livingBundle: LivingSceneBundle | null;
   }>({
     scene: new THREE.Scene(),
     camera: new THREE.Camera(),
@@ -213,14 +226,17 @@ export function BangkokViewport3D({
     conceptGroup: new THREE.Group(),
     contextGroup: new THREE.Group(),
     infraGroup: new THREE.Group(),
+    livingGroup: new THREE.Group(),
     sunLight: null,
     hemiLight: null,
     conceptBuilt: null,
     contextBundle: null,
     infraBundle: null,
+    livingBundle: null,
   });
 
   const markersRef = useRef<Marker[]>([]);
+  const midMarkersRef = useRef<Marker[]>([]);
   const markerPlotIdRef = useRef<string>("");
   const bmaRoadsRef = useRef<BmaRoadFeature[]>([]);
   const bldgIndexRef = useRef<ContextBuildingIndex | null>(null);
@@ -238,6 +254,10 @@ export function BangkokViewport3D({
   const [showInfra, setShowInfra] = useState(true);
   const [showParcels, setShowParcels] = useState(true);
   const [showSatellite, setShowSatellite] = useState(false);
+  const [showLife, setShowLife] = useState(true);
+  const [mapOpacity, setMapOpacity] = useState<number>(1.0); // 1.0 = solid map, 0.22 = Underground X-Ray!
+  const [hoveredBuilding, setHoveredBuilding] = useState<IndexedBuilding | null>(null);
+  const [assemblyNotice, setAssemblyNotice] = useState<string | null>(null);
   const [hideAllContext, setHideAllContext] = useState(false);
   const [hiddenBuildingIds, setHiddenBuildingIds] = useState<Set<number>>(() => new Set());
   const [isTopDown, setIsTopDown] = useState(false);
@@ -438,7 +458,8 @@ export function BangkokViewport3D({
     st.conceptGroup = new THREE.Group();
     st.contextGroup = new THREE.Group();
     st.infraGroup = new THREE.Group();
-    st.scene.add(st.contextGroup, st.infraGroup, st.conceptGroup);
+    st.livingGroup = new THREE.Group();
+    st.scene.add(st.contextGroup, st.infraGroup, st.livingGroup, st.conceptGroup);
 
     const sunState = computeSunState(hourOfDay);
     const amb = new THREE.AmbientLight(0xf6f5f0, 0.78);
@@ -499,17 +520,17 @@ export function BangkokViewport3D({
         map.getStyle().layers?.[1]?.id
       );
 
-      // Parallel fetch of ALL authoritative Tao Poon พ.3-6 GIS datasets
+      // Parallel fetch of ALL authoritative Tao Poon พ.3-6 GIS datasets via signed binary API (/api/scene-pack)
       const [z2556, zDraft, parcels, bmaBldgs, bmaRoads, elevatedInfra, busStops, transit] =
         await Promise.all([
-          fetch("/data/zoning-2556.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/zoning-draft4.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/bma-parcels-taopoon.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/bma-buildings-2569.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/bma-roads.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/osm-elevated-infra.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/osm-bus-stops.geojson").then((r) => r.json()).catch(() => null),
-          fetch("/data/transit-stations.geojson").then((r) => r.json()).catch(() => null),
+          fetchProtectedSceneLayer("zoning2556"),
+          fetchProtectedSceneLayer("zoningDraft4"),
+          fetchProtectedSceneLayer("parcels"),
+          fetchProtectedSceneLayer("buildings"),
+          fetchProtectedSceneLayer("roads"),
+          fetchProtectedSceneLayer("elevated"),
+          fetchProtectedSceneLayer("busStops"),
+          fetchProtectedSceneLayer("transit"),
         ]);
 
       setLoadingStage("COMPILING UTM 47N SPATIAL GRID & 3D INFRASTRUCTURE...");
@@ -635,7 +656,7 @@ export function BangkokViewport3D({
       }
 
       if (bmaRoads) {
-        bmaRoadsRef.current = bmaRoads.features ?? [];
+        bmaRoadsRef.current = (bmaRoads.features ?? []) as unknown as BmaRoadFeature[];
         map.addSource("bma-roads", { type: "geojson", data: bmaRoads });
         map.addLayer({
           id: "bma-roads-line",
@@ -711,6 +732,15 @@ export function BangkokViewport3D({
       );
       st.infraGroup.add(infraBundle.group);
       st.infraBundle = infraBundle;
+
+      // Living Animated Bangkok Urban Context (4 Draw Calls: GPU Birds + Cars + MRT Trains + Plaza Pedestrians!)
+      const livingBundle = createLivingBangkokScene(
+        bmaRoads,
+        elevatedInfra,
+        ZONE_ANCHOR_LNGLAT
+      );
+      st.livingGroup.add(livingBundle.group);
+      st.livingBundle = livingBundle;
 
       if (transit) {
         map.addSource("transit-stations", { type: "geojson", data: transit });
@@ -855,8 +885,8 @@ export function BangkokViewport3D({
         return;
       }
 
-      // 2. Click-to-Hide Surrounding Building Mode (or Alt/Shift+Click in Select Mode!)
-      if (mode === "hide_building" || e.originalEvent.altKey || e.originalEvent.shiftKey) {
+      // 2. Click-to-Hide Surrounding Building Mode (or Alt+Click in Select Mode!)
+      if (mode === "hide_building" || e.originalEvent.altKey) {
         const clickUtm = lngLatToAnchoredUtm([e.lngLat.lng, e.lngLat.lat]);
         const idx = bldgIndexRef.current;
         let hitId: number | null = null;
@@ -896,8 +926,8 @@ export function BangkokViewport3D({
         return;
       }
 
-      // 3. Click-to-Select Any Official BMA Chanote Parcel!
-      if (mode === "select" && map.getLayer("bma-parcels-fill")) {
+      // 3. Click-to-Select OR Assemble (Shift+Click / Assemble Mode) Official BMA Chanote Parcels!
+      if ((mode === "select" || mode === "assemble") && map.getLayer("bma-parcels-fill")) {
         const feats = map.queryRenderedFeatures(e.point, { layers: ["bma-parcels-fill"] });
         if (feats.length > 0 && feats[0].geometry.type === "Polygon") {
           const f = feats[0];
@@ -914,16 +944,53 @@ export function BangkokViewport3D({
               cleaned.push([Number(rawRing[i][0].toFixed(6)), Number(rawRing[i][1].toFixed(6))]);
             }
             const props = (f.properties ?? {}) as Record<string, unknown>;
+            const clickedNo = String(props.parcel_no ?? f.id ?? "");
+
+            // Multi-Parcel Chanote Assembly (Shift+Click OR Assemble mode!)
+            if (mode === "assemble" || e.originalEvent.shiftKey) {
+              const merged = unionParcelsLngLat(plotRef.current.polygonLngLat, cleaned);
+              if (merged && merged.length >= 3) {
+                const prevNos =
+                  plotRef.current.parcelMeta?.assembledParcelNos ??
+                  (plotRef.current.parcelMeta?.parcelNo ? [plotRef.current.parcelMeta.parcelNo] : []);
+                const nextNos = Array.from(new Set([...prevNos, clickedNo].filter(Boolean)));
+                const snapped = snapBestRoadEdge(merged, bmaRoadsRef.current);
+                const transitM = computeNearestTransitM(merged);
+                setAssemblyNotice(`ASSEMBLED ${nextNos.length} CHANOTE PARCELS (#${nextNos.join(" + #")})`);
+                onSelectParcelRef.current({
+                  polygonLngLat: merged,
+                  parcelMeta: {
+                    fid: Number(props.fid ?? f.id ?? 0),
+                    parcelNo: nextNos.join("+"),
+                    landNo: String(props.land_no ?? ""),
+                    surveyNo: String(props.survey_no ?? ""),
+                    isOfficialParcel: true,
+                    assembledParcelCount: nextNos.length,
+                    assembledParcelNos: nextNos,
+                  },
+                  inP36: Boolean(props.in_p36),
+                  autoSnapRoad: snapped,
+                  transitDistanceM: transitM,
+                });
+              } else {
+                setAssemblyNotice("PARCEL NOT ADJACENT — CLICK A NEIGHBORING PARCEL TO MERGE");
+              }
+              return;
+            }
+
+            setAssemblyNotice(null);
             const snapped = snapBestRoadEdge(cleaned, bmaRoadsRef.current);
             const transitM = computeNearestTransitM(cleaned);
             onSelectParcelRef.current({
               polygonLngLat: cleaned,
               parcelMeta: {
                 fid: Number(props.fid ?? f.id ?? 0),
-                parcelNo: String(props.parcel_no ?? ""),
+                parcelNo: clickedNo,
                 landNo: String(props.land_no ?? ""),
                 surveyNo: String(props.survey_no ?? ""),
                 isOfficialParcel: true,
+                assembledParcelCount: 1,
+                assembledParcelNos: clickedNo ? [clickedNo] : [],
               },
               inP36: Boolean(props.in_p36),
               autoSnapRoad: snapped,
@@ -934,13 +1001,48 @@ export function BangkokViewport3D({
       }
     });
 
+    // Hover-to-Inspect any of the 3,488 real BMA 2569 surrounding buildings!
+    let lastHoverTs = 0;
+    map.on("mousemove", (e) => {
+      const now = performance.now();
+      if (now - lastHoverTs < 65) return;
+      lastHoverTs = now;
+      if (interactionModeRef.current === "draw") {
+        setHoveredBuilding(null);
+        return;
+      }
+      const idx = bldgIndexRef.current;
+      if (!idx) return;
+      const clickUtm = lngLatToAnchoredUtm([e.lngLat.lng, e.lngLat.lat]);
+      let found: IndexedBuilding | null = null;
+      for (const b of idx.buildings) {
+        if (hiddenIdsRef.current.has(b.id)) continue;
+        if (
+          clickUtm[0] < b.minX ||
+          clickUtm[0] > b.maxX ||
+          clickUtm[1] < b.minY ||
+          clickUtm[1] > b.maxY
+        ) {
+          continue;
+        }
+        if (pointInPolygon(clickUtm, b.ringUtm)) {
+          found = b;
+          break;
+        }
+      }
+      setHoveredBuilding(found);
+    });
+
     return () => {
       cancelAnimationFrame(dragRafRef.current);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      midMarkersRef.current.forEach((m) => m.remove());
+      midMarkersRef.current = [];
       if (st.conceptBuilt) st.conceptBuilt.dispose();
       if (st.contextBundle) st.contextBundle.dispose();
       if (st.infraBundle) st.infraBundle.dispose();
+      if (st.livingBundle) st.livingBundle.dispose();
       map.remove();
       mapRef.current = null;
     };
@@ -971,15 +1073,74 @@ export function BangkokViewport3D({
     mapRef.current?.triggerRepaint();
   }, [mapReady, palette, hourOfDay]);
 
-  // Instant zero-rebuild click-to-hide + hide-all context sync!
+  // Instant zero-rebuild click-to-hide + hide-all context sync + living pedestrians anchor!
   useEffect(() => {
     if (!mapReady) return;
     const st = threeStateRef.current;
     st.contextBundle?.setHiddenIds(hiddenBuildingIds);
     st.contextGroup.visible = !hideAllContext;
     st.infraGroup.visible = showInfra && !hideAllContext;
+    st.livingGroup.visible = showLife && !hideAllContext;
+    if (st.livingBundle) {
+      const centerUtm = lngLatToAnchoredUtm(result.originLngLat);
+      const plotUtm = plot.polygonLngLat.map((p) => lngLatToAnchoredUtm(p));
+      st.livingBundle.setPedestrianCenter(centerUtm, plotUtm);
+    }
     rebuildFocusRingContext.current();
-  }, [mapReady, hiddenBuildingIds, hideAllContext, showInfra, plot.id, plot.polygonLngLat]);
+  }, [mapReady, hiddenBuildingIds, hideAllContext, showInfra, showLife, plot.id, plot.polygonLngLat, result.originLngLat]);
+
+  // Living 3D Animation Loop (birds + Bangkok cars + MRT Blue/Purple trains + strolling pedestrians)
+  // Throttled cleanly to ~30fps, zero work when paused or tab hidden!
+  useEffect(() => {
+    if (!mapReady || !showLife || hideAllContext) return;
+    let rafId = 0;
+    let lastTick = 0;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      rafId = requestAnimationFrame(step);
+      if (document.hidden || now - lastTick < 33) return;
+      lastTick = now;
+      const st = threeStateRef.current;
+      if (st.livingBundle) {
+        st.livingBundle.update((now - t0) / 1000);
+        mapRef.current?.triggerRepaint();
+      }
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [mapReady, showLife, hideAllContext]);
+
+  // Ground Map Opacity / Underground X-Ray Mode: fades MapLibre surface layers cleanly to reveal B1-B3 below z = 0!
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const style = map.getStyle();
+    if (!style?.layers) return;
+    for (const layer of style.layers) {
+      if (
+        layer.id === "bangkok-envelope-three" ||
+        layer.id === "bma-buildings-3d" ||
+        layer.id === "road-frontage-line" ||
+        layer.id === "zoning-p3-outline" ||
+        layer.id === "bma-parcels-line"
+      ) {
+        continue;
+      }
+      try {
+        if (layer.type === "background") {
+          map.setPaintProperty(layer.id, "background-opacity", mapOpacity);
+        } else if (layer.type === "fill") {
+          const base = layer.id === "bma-parcels-fill" ? 0.08 : layer.id === "zoning-p3-fill" ? 0.055 : 0.9;
+          map.setPaintProperty(layer.id, "fill-opacity", base * mapOpacity);
+        } else if (layer.type === "raster") {
+          map.setPaintProperty(layer.id, "raster-opacity", 0.88 * mapOpacity);
+        }
+      } catch {
+        // Ignore style layers with non-scalar expressions
+      }
+    }
+    map.triggerRepaint();
+  }, [mapOpacity, mapReady]);
 
   // Update fronting road highlight & persistent DOM vertex handles (ZERO marker teardown during drag!)
   useEffect(() => {
@@ -1009,6 +1170,8 @@ export function BangkokViewport3D({
     if (!shouldShow) {
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      midMarkersRef.current.forEach((m) => m.remove());
+      midMarkersRef.current = [];
       markerPlotIdRef.current = "";
       return;
     }
@@ -1022,14 +1185,23 @@ export function BangkokViewport3D({
       for (let i = 0; i < plot.polygonLngLat.length; i++) {
         markersRef.current[i].setLngLat(plot.polygonLngLat[i]);
       }
+      if (midMarkersRef.current.length === plot.polygonLngLat.length) {
+        const n = plot.polygonLngLat.length;
+        for (let i = 0; i < n; i++) {
+          const a = plot.polygonLngLat[i];
+          const b = plot.polygonLngLat[(i + 1) % n];
+          midMarkersRef.current[i].setLngLat([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]);
+        }
+      }
       return;
     }
 
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
+    midMarkersRef.current.forEach((m) => m.remove());
+    midMarkersRef.current = [];
     markerPlotIdRef.current = plot.id;
 
-    // Limit visible handles cleanly on very complex parcels (>16 verts show every 2nd handle unless small)
     plot.polygonLngLat.forEach((coord, idx) => {
       const el = document.createElement("div");
       el.style.width = "11px";
@@ -1038,7 +1210,18 @@ export function BangkokViewport3D({
       el.style.border = "2px solid #0E0E0E";
       el.style.outline = "1px solid #D92B2B";
       el.style.cursor = "grab";
-      el.title = `Vertex V${idx + 1} — Drag to reshape plot live`;
+      el.title = `Vertex V${idx + 1} — Drag to reshape · Right-click to delete`;
+
+      // Right-click vertex delete (when >= 4 vertices)
+      el.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        if (plotRef.current.polygonLngLat.length <= 3) return;
+        const next = plotRef.current.polygonLngLat.filter((_, i) => i !== idx);
+        onUpdatePolygonRef.current(next, {
+          isDragging: false,
+          transitDistanceM: computeNearestTransitM(next),
+        });
+      });
 
       const marker = new maplibregl.Marker({ element: el, draggable: true })
         .setLngLat(coord)
@@ -1066,6 +1249,40 @@ export function BangkokViewport3D({
 
       markersRef.current.push(marker);
     });
+
+    // Subtle midpoint '+' handles (when <= 12 verts) to insert new vertices & sculpt wild concave shapes!
+    if (plot.polygonLngLat.length <= 12) {
+      const n = plot.polygonLngLat.length;
+      for (let i = 0; i < n; i++) {
+        const a = plot.polygonLngLat[i];
+        const b = plot.polygonLngLat[(i + 1) % n];
+        const mid: LngLat = [Number(((a[0] + b[0]) * 0.5).toFixed(6)), Number(((a[1] + b[1]) * 0.5).toFixed(6))];
+        const mel = document.createElement("div");
+        mel.style.width = "10px";
+        mel.style.height = "10px";
+        mel.style.background = "#0E0E0E";
+        mel.style.color = "#FAF9F5";
+        mel.style.fontSize = "9px";
+        mel.style.lineHeight = "10px";
+        mel.style.textAlign = "center";
+        mel.style.fontWeight = "bold";
+        mel.style.cursor = "pointer";
+        mel.style.opacity = "0.7";
+        mel.textContent = "+";
+        mel.title = "Click to insert vertex on this edge";
+        mel.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const cur = [...plotRef.current.polygonLngLat];
+          cur.splice(i + 1, 0, mid);
+          onUpdatePolygonRef.current(cur, {
+            isDragging: false,
+            transitDistanceM: computeNearestTransitM(cur),
+          });
+        });
+        const mm = new maplibregl.Marker({ element: mel }).setLngLat(mid).addTo(map);
+        midMarkersRef.current.push(mm);
+      }
+    }
   }, [mapReady, plot.id, plot.polygonLngLat, plot.roadEdges, interactionMode, showHandles]);
 
   // Smoothly fly camera when user switches preset or selects a parcel
@@ -1249,6 +1466,21 @@ export function BangkokViewport3D({
               </button>
               <button
                 onClick={() => {
+                  onToggleDrawing(false);
+                  setInteractionMode((m) => (m === "assemble" ? "select" : "assemble"));
+                }}
+                className={`px-2.5 py-1 font-mono text-[11px] font-bold flex items-center gap-1 transition-colors ${
+                  interactionMode === "assemble"
+                    ? "bg-[#156E3B] text-white"
+                    : "text-[#0E0E0E] hover:bg-[#E7E5DD]"
+                }`}
+                title="Click adjacent BMA Chanote parcels to merge them into one assembled superblock"
+                data-testid="assemble-parcel-mode-btn"
+              >
+                <PlusSquare className="w-3.5 h-3.5" /> ASSEMBLE +
+              </button>
+              <button
+                onClick={() => {
                   onToggleDrawing(true);
                   setInteractionMode("draw");
                 }}
@@ -1335,10 +1567,27 @@ export function BangkokViewport3D({
           </Button>
           <Button
             size="sm"
+            variant={showLife ? "default" : "outline"}
+            onClick={() => setShowLife((v) => !v)}
+            title="Toggle animated birds, Bangkok arterial cars, MRT Blue/Purple trains, and plaza pedestrians"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> LIFE
+          </Button>
+          <Button
+            size="sm"
+            variant={mapOpacity < 0.7 ? "accent" : "outline"}
+            onClick={() => setMapOpacity((v) => (v < 0.7 ? 1.0 : 0.25))}
+            data-testid="underground-xray-btn"
+            title="Lower ground opacity to inspect subterranean B1-B3 underground parking & MR 50 Cl. 4 6m below-ground setbacks"
+          >
+            <Layers className="w-3.5 h-3.5" /> {mapOpacity < 0.7 ? "U/G X-RAY ON" : "U/G X-RAY"}
+          </Button>
+          <Button
+            size="sm"
             variant={showDraft4 ? "default" : "outline"}
             onClick={onToggleDraft4}
           >
-            <Layers className="w-3.5 h-3.5" /> DRAFT 4
+            DRAFT 4
           </Button>
           <Button
             size="sm"
@@ -1350,18 +1599,71 @@ export function BangkokViewport3D({
         </div>
       </div>
 
-      {/* Bottom Dock — Zero Overlap at All Viewport Widths */}
+      {/* Floating Hover-to-Inspect Real Surrounding Building Pill & Assembly / Site Warnings */}
+      {(hoveredBuilding || assemblyNotice || (result.rules.siteWarnings && result.rules.siteWarnings.length > 0)) && (
+        <div className="absolute top-24 left-3 z-10 flex flex-col gap-1.5 pointer-events-none max-w-sm">
+          {result.rules.siteWarnings?.map((w, i) => (
+            <div
+              key={i}
+              className="border-2 border-[#0E0E0E] bg-[#FF6B00] text-[#0E0E0E] px-2.5 py-1.5 font-mono text-[10px] font-bold flex items-center gap-1.5"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{w}</span>
+            </div>
+          ))}
+          {assemblyNotice && (
+            <div className="border-2 border-[#0E0E0E] bg-[#156E3B] text-white px-2.5 py-1 font-mono text-[10px] font-bold">
+              {assemblyNotice}
+            </div>
+          )}
+          {hoveredBuilding && !hideAllContext && (
+            <div
+              className="border-2 border-[#0E0E0E] bg-[#FAF9F5]/95 px-2.5 py-1.5 font-mono text-[10px] shadow-[3px_3px_0px_#0E0E0E]"
+              data-testid="hovered-building-hud"
+            >
+              <p className="font-bold text-[#0E0E0E] uppercase truncate">
+                {hoveredBuilding.name || `BMA BUILDING #${hoveredBuilding.id}`}
+              </p>
+              <p className="text-[#57554F]">
+                <span className="text-[#D92B2B] font-bold">{hoveredBuilding.heightM.toFixed(1)}m</span> ·{" "}
+                {hoveredBuilding.storeys}F · {hoveredBuilding.arch.replaceAll("_", " ").toUpperCase()} · BMA 2569
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bottom Dock — Ground X-Ray Opacity Slider, Camera Controls & Live HUD */}
       <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-1.5 pointer-events-none">
-        <div className="flex justify-end gap-1.5 pointer-events-auto">
-          <Button size="sm" variant={showHandles ? "default" : "outline"} onClick={() => setShowHandles((v) => !v)}>
-            HANDLES
-          </Button>
-          <Button size="sm" variant="outline" onClick={togglePitch}>
-            <Compass className="w-3.5 h-3.5" /> {isTopDown ? "3D VIEW" : "TOP 2D"}
-          </Button>
-          <Button size="sm" variant="outline" onClick={resetCamera}>
-            <RotateCcw className="w-3.5 h-3.5" /> RESET
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
+          <div className="flex items-center gap-2 border-2 border-[#0E0E0E] bg-[#FAF9F5]/95 px-2.5 py-1">
+            <span className="font-mono text-[10px] font-bold uppercase text-[#57554F] whitespace-nowrap">
+              MAP OPACITY
+            </span>
+            <div className="w-24">
+              <Slider
+                min={0.18}
+                max={1.0}
+                step={0.04}
+                value={[mapOpacity]}
+                onValueChange={([v]) => setMapOpacity(v)}
+              />
+            </div>
+            <span className="font-mono text-[10px] font-bold text-[#0E0E0E] w-8 text-right">
+              {Math.round(mapOpacity * 100)}%
+            </span>
+          </div>
+          <div className="flex gap-1.5">
+            <Button size="sm" variant={showHandles ? "default" : "outline"} onClick={() => setShowHandles((v) => !v)}>
+              HANDLES
+            </Button>
+            <Button size="sm" variant="outline" onClick={togglePitch}>
+              <Compass className="w-3.5 h-3.5" /> {isTopDown ? "3D VIEW" : "TOP 2D"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={resetCamera}>
+              <RotateCcw className="w-3.5 h-3.5" /> RESET
+            </Button>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge

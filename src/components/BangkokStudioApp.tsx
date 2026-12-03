@@ -15,6 +15,7 @@ import { PRESET_PLOTS } from "@/engine/presets";
 import { runFeasibilityHybridOpt } from "@/engine/pipelines";
 import { BangkokViewport3D } from "@/components/BangkokViewport3D";
 import { IsolatedTurntable3D } from "@/components/IsolatedTurntable3D";
+import { DeveloperBriefModal } from "@/components/DeveloperBriefModal";
 import { LeftControlRail } from "@/components/LeftControlRail";
 import { RightConceptRail } from "@/components/RightConceptRail";
 import { CoverageMapView } from "@/components/CoverageMapView";
@@ -44,6 +45,7 @@ export function BangkokStudioApp() {
   const [hourOfDay, setHourOfDay] = useState<number>(14.5);
   const [showFoliage, setShowFoliage] = useState<boolean>(true);
   const [isIsolated3D, setIsIsolated3D] = useState<boolean>(false);
+  const [showBriefModal, setShowBriefModal] = useState<boolean>(false);
 
   // Cache last full 4-concept list so vertex-drag NEVER duplicates 01/Max-Yield slots
   const lastFullConceptsRef = useRef<ConceptDesign[] | null>(null);
@@ -360,6 +362,7 @@ export function BangkokStudioApp() {
                 setIsDraggingVertex(false);
                 setActiveConceptIndex(idx);
               }}
+              onOpenBriefModal={() => setShowBriefModal(true)}
             />
           </div>
         )}
@@ -370,6 +373,19 @@ export function BangkokStudioApp() {
           </div>
         )}
       </main>
+
+      {showBriefModal && (
+        <DeveloperBriefModal
+          plot={plot}
+          result={result}
+          activeConcept={activeConcept}
+          onSelectConcept={(idx) => {
+            setIsDraggingVertex(false);
+            setActiveConceptIndex(idx);
+          }}
+          onClose={() => setShowBriefModal(false)}
+        />
+      )}
     </div>
   );
 }

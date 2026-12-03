@@ -1,4 +1,5 @@
 import type {
+  BasementLevel,
   BreakpointTier,
   ConceptDesign,
   ConceptStrategy,
@@ -315,6 +316,10 @@ function synthesizeConcept(params: {
       floorCount: 0,
       podiumFloors: 0,
       towerFloors: 0,
+      basements: [],
+      basementDepthM: 0,
+      basementStalls: 0,
+      basementSetbackBasis: "No basement (unbuildable envelope)",
       roofDeckHeightM: 0,
       topHeightM: 0,
       footprintSqm: 0,
@@ -760,12 +765,76 @@ function synthesizeConcept(params: {
     roofDeckHeightM,
   });
 
-  // Provided parking: structured podium stalls + 1 compliant basement (inside 6m setback) + surface visitor stalls
+  // Responsive Bangkok Underground Basement Parking (B1-B3):
+  // Enforces MR 50 Cl. 4 (6.0m clear setback ABOVE AND BELOW GROUND on high-rise/extra-large!)
+  // Capped at 1-3 levels (3.2m each = -3.2m to -9.6m) for Bangkok soft marine clay & water table.
+  const basementPolys = wantHighRise
+    ? envelope.highRiseBuildablePolygons
+    : envelope.groundBuildablePolygons;
+  const basementBaseArea = polygonsArea(basementPolys);
+  const basementSetbackM = wantHighRise
+    ? rules.setbacks.highRisePerimeterM
+    : rules.setbacks.frontM;
+  const basementSetbackBasis = wantHighRise
+    ? "MR 50 Cl. 4 · 6.0m clear perimeter BELOW GROUND (diaphragm retaining wall)"
+    : "MR 55 Cl. 41/50 · Ground setbacks below grade (shallow B1 soft-clay box)";
+
+  const desiredBasementCount =
+    basementBaseArea < 110
+      ? 0
+      : effectiveTier === "SUPERBLOCK_MULTI_WING"
+        ? 3
+        : wantHighRise
+          ? 2
+          : effectiveTier === "BOUTIQUE_WALKUP"
+            ? 0
+            : 1;
+
+  const basements: BasementLevel[] = [];
+  let basementStalls = 0;
+  const BASEMENT_H = 3.2;
+  if (desiredBasementCount > 0 && basementPolys.length > 0) {
+    const obbB = computeOrientedBounds(basementPolys, principalAngleRad);
+    const cosB = Math.cos(principalAngleRad);
+    const sinB = Math.sin(principalAngleRad);
+    const rLen = Math.min(18, Math.max(8, obbB.spanU * 0.42));
+    const rOffV = obbB.spanV * 0.24;
+    const midU = (obbB.minU + obbB.maxU) * 0.5;
+    const midV = (obbB.minV + obbB.maxV) * 0.5 - rOffV;
+    const rampStart: Vec2 = [
+      (midU - rLen * 0.5) * cosB - midV * sinB,
+      (midU - rLen * 0.5) * sinB + midV * cosB,
+    ];
+    const rampEnd: Vec2 = [
+      (midU + rLen * 0.5) * cosB - midV * sinB,
+      (midU + rLen * 0.5) * sinB + midV * cosB,
+    ];
+
+    for (let bi = 1; bi <= desiredBasementCount; bi++) {
+      const lvlPolys = bi === 1 ? basementPolys : offsetPolygons(basementPolys, -(bi - 1) * 0.35);
+      const lvlArea = polygonsArea(lvlPolys);
+      if (lvlArea < 85) break;
+      const stalls = Math.max(2, Math.floor((lvlArea * 0.72) / 32));
+      basementStalls += stalls;
+      basements.push({
+        levelIndex: bi,
+        label: `B${bi}`,
+        topElevationM: Number((-(bi - 1) * BASEMENT_H).toFixed(2)),
+        bottomElevationM: Number((-bi * BASEMENT_H).toFixed(2)),
+        floorHeightM: BASEMENT_H,
+        areaSqm: Number(lvlArea.toFixed(1)),
+        stallsProvided: stalls,
+        setbackM: basementSetbackM,
+        polygons: lvlPolys,
+        rampStart,
+        rampEnd,
+      });
+    }
+  }
+  const basementDepthM = Number((basements.length * BASEMENT_H).toFixed(1));
+
+  // Provided parking: structured podium stalls + compliant underground B1-B3 stalls + surface visitor stalls
   const podiumStalls = Math.floor(parkingGfaSqm / PARKING_SQM_PER_STALL);
-  const basementStalls =
-    footprintSqm >= 220
-      ? Math.floor((footprintSqm * 0.85) / PARKING_SQM_PER_STALL)
-      : 0;
   const surfaceStalls = Math.min(
     Math.floor((openSpaceSqm * 0.18) / 25),
     wantHighRise ? 8 : 16
@@ -835,6 +904,10 @@ function synthesizeConcept(params: {
     floorCount: floors.length,
     podiumFloors,
     towerFloors,
+    basements,
+    basementDepthM,
+    basementStalls,
+    basementSetbackBasis,
     roofDeckHeightM: Number(roofDeckHeightM.toFixed(2)),
     topHeightM: Number(topHeightM.toFixed(2)),
     footprintSqm: Number(maxFloorFootprintSqm.toFixed(1)),

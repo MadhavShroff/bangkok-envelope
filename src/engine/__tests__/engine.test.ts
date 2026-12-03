@@ -15,7 +15,7 @@ import {
   polygonArea,
   utm47NToLngLat,
 } from "../geo";
-import { applyPerEdgeSetbacks, offsetPolygons } from "../polygon-ops";
+import { applyPerEdgeSetbacks, offsetPolygons, unionParcelsLngLat } from "../polygon-ops";
 import type { PlotInput, Vec2 } from "../types";
 
 describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", () => {
@@ -199,5 +199,89 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
     const res = runFeasibilityHybridOpt(sliver);
     expect(res.concepts[0].breakpointTier).toBe("UNBUILDABLE");
     expect(res.concepts[0].floorCount).toBe(0);
+  });
+
+  it("models compliant underground basements (B1-B3) respecting MR 50 Cl. 4 below-ground setbacks", () => {
+    const highRise = runFeasibilityHybridOpt(PRESET_PLOTS[0]);
+    const superblock = runFeasibilityHybridOpt(PRESET_PLOTS[3]);
+    expect(highRise.concepts[0].basements.length).toBe(2);
+    expect(highRise.concepts[0].basementDepthM).toBeCloseTo(6.4, 1);
+    expect(highRise.concepts[0].basementStalls).toBeGreaterThan(10);
+    expect(superblock.concepts[0].basements.length).toBe(3);
+    expect(superblock.concepts[0].basementDepthM).toBeCloseTo(9.6, 1);
+    const lowRise = runFeasibilityHybridOpt(PRESET_PLOTS[2]);
+    expect(lowRise.concepts[0].basements.length).toBe(1);
+    expect(lowRise.concepts[0].basementDepthM).toBeCloseTo(3.2, 1);
+  });
+
+  it("survives adversarial inputs: self-intersecting bowtie, 120,000m² mega-plot, 100-vert polygon, and NaN/0m roads", () => {
+    const bowtie: PlotInput = {
+      ...PRESET_PLOTS[0],
+      id: "adv-bowtie",
+      polygonLngLat: [
+        [100.5320, 13.8060],
+        [100.5326, 13.8065],
+        [100.5320, 13.8065],
+        [100.5326, 13.8060],
+      ],
+    };
+    const rBowtie = runFeasibilityHybridOpt(bowtie);
+    expect(rBowtie.concepts.length).toBe(4);
+    expect(rBowtie.rules.siteWarnings?.some((w) => w.includes("auto-repaired"))).toBe(true);
+
+    const mega: PlotInput = {
+      ...PRESET_PLOTS[0],
+      id: "adv-mega",
+      polygonLngLat: [
+        [100.5310, 13.8050],
+        [100.5345, 13.8050],
+        [100.5345, 13.8080],
+        [100.5310, 13.8080],
+      ],
+    };
+    const rMega = runFeasibilityHybridOpt(mega);
+    expect(rMega.rules.plotAreaSqm).toBeGreaterThan(100000);
+    expect(rMega.rules.siteWarnings?.some((w) => w.includes("Mega-plot"))).toBe(true);
+    expect(Number.isFinite(rMega.concepts[0].totalFarGfaSqm)).toBe(true);
+
+    const pts100: [number, number][] = [];
+    for (let i = 0; i < 100; i++) {
+      const a = (i / 100) * Math.PI * 2;
+      pts100.push([100.5326 + Math.cos(a) * 0.00035, 13.8068 + Math.sin(a) * 0.00035]);
+    }
+    const r100 = runFeasibilityHybridOpt({
+      ...PRESET_PLOTS[0],
+      id: "adv-100v",
+      polygonLngLat: pts100,
+      roadEdges: [{ edgeIndex: 0, roadWidthM: Number.NaN, roadName: "Bad" }],
+      avgUnitSizeSqm: -50,
+    });
+    expect(r100.rules.siteWarnings?.some((w) => w.includes("simplified"))).toBe(true);
+    expect(r100.concepts[0].compliant).toBe(true);
+  });
+
+  it("unions adjacent Chanote parcels cleanly for multi-parcel land assembly", () => {
+    const a: [number, number][] = [
+      [100.5320, 13.8060],
+      [100.5323, 13.8060],
+      [100.5323, 13.8063],
+      [100.5320, 13.8063],
+    ];
+    const b: [number, number][] = [
+      [100.5323, 13.8060],
+      [100.5326, 13.8060],
+      [100.5326, 13.8063],
+      [100.5323, 13.8063],
+    ];
+    const farAway: [number, number][] = [
+      [100.5350, 13.8090],
+      [100.5353, 13.8090],
+      [100.5353, 13.8093],
+      [100.5350, 13.8093],
+    ];
+    const merged = unionParcelsLngLat(a, b);
+    expect(merged).not.toBeNull();
+    expect(merged!.length).toBeGreaterThanOrEqual(4);
+    expect(unionParcelsLngLat(a, farAway)).toBeNull();
   });
 });

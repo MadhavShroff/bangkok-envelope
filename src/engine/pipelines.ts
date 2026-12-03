@@ -21,6 +21,7 @@ import { generateResponsiveConcepts } from "./concept-generator";
 import {
   applyPerEdgeSetbacks,
   clipByEdgeHalfPlane,
+  sanitizeInputPolygonCCW,
 } from "./polygon-ops";
 
 export type PipelineId =
@@ -31,6 +32,7 @@ export type PipelineId =
   | "P5_HYBRID_OPT";
 
 export function prepareLocalPlot(input: PlotInput) {
+  const siteWarnings: string[] = [];
   const originLngLat = polygonCentroidLngLat(input.polygonLngLat);
   const plotCenterLocal = lngLatToAnchoredUtm(originLngLat);
   const rawAnchored = input.polygonLngLat.map((p) => lngLatToAnchoredUtm(p));
@@ -38,24 +40,67 @@ export function prepareLocalPlot(input: PlotInput) {
     x - plotCenterLocal[0],
     y - plotCenterLocal[1],
   ]);
-  const { ring: plotLocal, reversed } = ensureCCW(rawLocal);
+
+  // Adversarial "Break It" Geometry Sanitizer: repair self-intersections & cap >64 verts
+  const sanitized = sanitizeInputPolygonCCW(rawLocal);
+  if (sanitized.repairedSelfIntersection) {
+    siteWarnings.push("Self-intersecting bowtie polygon auto-repaired via Clipper2 NonZero union.");
+  }
+  if (sanitized.simplifiedVertices) {
+    siteWarnings.push("High-vertex polygon (>64 pts) simplified via RDP to preserve 60fps geometry.");
+  }
+
+  const { ring: plotLocal, reversed } =
+    sanitized.ring.length >= 3
+      ? { ring: sanitized.ring, reversed: false }
+      : ensureCCW(rawLocal);
+
   const plotAnchoredUtm: [number, number][] = plotLocal.map(([x, y]) => [
     x + plotCenterLocal[0],
     y + plotCenterLocal[1],
   ]);
-  const n = plotLocal.length;
+  const n = Math.max(1, plotLocal.length);
 
-  const mappedInput: PlotInput = reversed
-    ? {
-        ...input,
-        roadEdges: input.roadEdges.map((re) => ({
-          ...re,
-          edgeIndex: (n - 2 - (re.edgeIndex % n) + n * 2) % n,
-        })),
-      }
-    : input;
+  // Check extreme geographic / scale bounds
+  const distFromTaoPoonM = Math.hypot(plotCenterLocal[0], plotCenterLocal[1]);
+  if (distFromTaoPoonM > 1400) {
+    siteWarnings.push(
+      `Plot sits ${Math.round(distFromTaoPoonM)}m outside Zone พ.3-6 Tao Poon verified GIS window — showing provisional พ.3-6 rules.`
+    );
+  }
+  const plotAreaEst = polygonsArea([plotLocal]);
+  if (plotAreaEst > 25000) {
+    siteWarnings.push(
+      `Mega-plot (${Math.round(plotAreaEst).toLocaleString("en-US")} m² > 2.5 ha): Masterplan campus scale — verify Traffic Impact Assessment (TIA) & multi-tower phasing.`
+    );
+  } else if (plotAreaEst < 40) {
+    siteWarnings.push(
+      `Micro-plot (${plotAreaEst.toFixed(1)} m² < 40 m²): Below minimum Bangkok habitable building footprint.`
+    );
+  }
 
-  return { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput };
+  // Clamp numeric inputs safely against NaN / negative / extreme adversarial values
+  const safeRoadEdges = (input.roadEdges.length > 0
+    ? input.roadEdges
+    : [{ edgeIndex: 0, roadWidthM: 10, roadName: "Default Road" }]
+  ).map((re) => {
+    const rawW = Number.isFinite(re.roadWidthM) ? re.roadWidthM : 10;
+    const clampedW = Math.min(80, Math.max(2, rawW));
+    const baseIdx = Number.isFinite(re.edgeIndex) ? Math.floor(re.edgeIndex) : 0;
+    const idx = reversed
+      ? (n - 2 - (baseIdx % n) + n * 2) % n
+      : ((baseIdx % n) + n) % n;
+    return { ...re, edgeIndex: idx, roadWidthM: clampedW };
+  });
+
+  const mappedInput: PlotInput = {
+    ...input,
+    avgUnitSizeSqm: Math.min(300, Math.max(20, Number.isFinite(input.avgUnitSizeSqm) ? input.avgUnitSizeSqm : 42)),
+    transitDistanceM: Math.max(0, Number.isFinite(input.transitDistanceM) ? input.transitDistanceM : 400),
+    roadEdges: safeRoadEdges,
+  };
+
+  return { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput, siteWarnings };
 }
 
 /**
@@ -68,10 +113,11 @@ export function runFeasibilityHybridOpt(
   options: { onlyStrategy?: "max_yield" | "terraced_courtyard" | "twin_skybridge" | "sub_threshold" } = {}
 ): FeasibilityResult {
   const t0 = performance.now();
-  const { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput } =
+  const { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput, siteWarnings } =
     prepareLocalPlot(input);
 
   const rules = evaluateBangkokRules(mappedInput, plotLocal);
+  rules.siteWarnings = siteWarnings;
   const t1 = performance.now();
 
   const envelope = computeAnalyticalEnvelope(mappedInput, plotLocal, rules, {

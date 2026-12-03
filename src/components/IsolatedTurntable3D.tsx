@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import {
   Box,
+  Layers,
   Map as MapIcon,
   RotateCw,
   Scissors,
@@ -64,10 +65,12 @@ export function IsolatedTurntable3D({
   const rootGroupRef = useRef<THREE.Group | null>(null);
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const plinthMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const bgColorRef = useRef<THREE.Color>(new THREE.Color(0xf0efe9));
 
   const [showEnvelope, setShowEnvelope] = useState(true);
   const [showSkyPlane, setShowSkyPlane] = useState(false);
+  const [undergroundXRay, setUndergroundXRay] = useState(false);
   const [autoRotate, setAutoRotate] = useState(true);
   const [sectionCutM, setSectionCutM] = useState<number>(999);
   const [stats, setStats] = useState({ drawCalls: 0, triangles: 0 });
@@ -105,6 +108,8 @@ export function IsolatedTurntable3D({
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     el.innerHTML = "";
@@ -120,27 +125,41 @@ export function IsolatedTurntable3D({
     controls.autoRotateSpeed = 0.75;
     controlsRef.current = controls;
 
-    // Studio lighting rig
+    // Studio lighting rig with real physical directional shadows
     const amb = new THREE.AmbientLight(0xf6f5f0, 0.72);
     const hemi = new THREE.HemisphereLight(0xf5f8ff, 0x8b867d, 0.75);
     const sun = new THREE.DirectionalLight(0xfff8ed, 1.45);
     sun.position.set(110, -85, 160);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width = 2048;
+    sun.shadow.mapSize.height = 2048;
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 480;
+    sun.shadow.camera.left = -120;
+    sun.shadow.camera.right = 120;
+    sun.shadow.camera.top = 120;
+    sun.shadow.camera.bottom = -120;
+    sun.shadow.bias = -0.0005;
     const rim = new THREE.DirectionalLight(0xc2d4ea, 0.45);
     rim.position.set(-90, 110, 75);
     scene.add(amb, hemi, sun, rim);
     sunLightRef.current = sun;
     hemiLightRef.current = hemi;
 
-    // Minimalist brutalist concrete studio plinth + 10m architectural grid
-    const plinthGeo = new THREE.CylinderGeometry(92, 95, 1.2, 64);
+    // Minimalist brutalist concrete studio plinth + 10m architectural grid (turns X-ray glass for subterranean view!)
+    const plinthGeo = new THREE.CylinderGeometry(92, 95, 0.6, 64);
     plinthGeo.rotateX(Math.PI / 2);
     const plinthMat = new THREE.MeshStandardMaterial({
       color: 0xe2e0d7,
       roughness: 0.94,
       metalness: 0.02,
+      transparent: true,
+      opacity: 0.96,
     });
+    plinthMatRef.current = plinthMat;
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
-    plinth.position.set(0, 0, -0.65);
+    plinth.position.set(0, 0, -0.35);
+    plinth.receiveShadow = true;
     scene.add(plinth);
 
     const grid = new THREE.GridHelper(160, 16, 0x99958c, 0xc9c6bc);
@@ -185,12 +204,18 @@ export function IsolatedTurntable3D({
     };
   }, []);
 
-  // Sync auto-rotate toggle
+  // Sync auto-rotate & Underground X-Ray plinth transparency (unlocks sub-grade orbit!)
   useEffect(() => {
     if (controlsRef.current) {
       controlsRef.current.autoRotate = autoRotate;
+      controlsRef.current.maxPolarAngle = undergroundXRay ? Math.PI * 0.84 : Math.PI * 0.49;
     }
-  }, [autoRotate]);
+    if (plinthMatRef.current) {
+      plinthMatRef.current.opacity = undergroundXRay ? 0.22 : 0.96;
+      plinthMatRef.current.depthWrite = !undergroundXRay;
+      plinthMatRef.current.needsUpdate = true;
+    }
+  }, [autoRotate, undergroundXRay]);
 
   // Rebuild concept geometry when concept or geometry toggles change
   useEffect(() => {
@@ -324,6 +349,14 @@ export function IsolatedTurntable3D({
             onClick={onToggleFoliage}
           >
             <Trees className="w-3.5 h-3.5" /> FOLIAGE
+          </Button>
+          <Button
+            size="sm"
+            variant={undergroundXRay ? "accent" : "outline"}
+            onClick={() => setUndergroundXRay((v) => !v)}
+            data-testid="turntable-underground-btn"
+          >
+            <Layers className="w-3.5 h-3.5" /> {undergroundXRay ? "X-RAY B1-B3 ON" : "UNDERGROUND"}
           </Button>
           <Button
             size="sm"

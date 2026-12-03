@@ -58,7 +58,8 @@ async function main() {
   const hasPipelinesTab = /PIPELINES/i.test(await page.locator("header").innerText());
   const hasHeaderTurntable = /TURNTABLE/i.test(await page.locator("header").innerText());
   const rightAside = page.locator("aside").nth(1);
-  const conceptBtns = await rightAside.locator("section").first().locator("button").allInnerTexts();
+  const allSectionBtns = await rightAside.locator("section").first().locator("button").allInnerTexts();
+  const conceptBtns = allSectionBtns.filter((t) => /^0\d\s*\//.test(t.trim()));
   console.log("   Checks:", {
     hasRealRing,
     hasChanote,
@@ -105,11 +106,27 @@ async function main() {
   await page.screenshot({ path: path.join(OUT_DIR, "02-v02-turntable-3d.png") });
   console.log("   Captured 02-v02-turntable-3d.png (Twin-Wing Skybridge Turntable)");
 
-  // Also test Concept 02 (Pixelated Sky-Terrace) right inside Isolated 3D!
+  // Also test Concept 02 (Pixelated Sky-Terrace) + Underground X-Ray right inside Isolated 3D!
   await rightAside.getByRole("button", { name: /02 \/ PIXELATED SKY-TERRACE/i }).click();
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(700);
+  await page.click('[data-testid="turntable-underground-btn"]');
+  await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(OUT_DIR, "07-v02-pixelated-sky-terrace.png") });
-  console.log("   Captured 07-v02-pixelated-sky-terrace.png");
+  console.log("   Captured 07-v02-pixelated-sky-terrace.png (with Underground B1-B3 X-Ray!)");
+  await page.click('[data-testid="turntable-underground-btn"]');
+
+  // Test 4-Concept Developer Pro-Forma & 2D Section Modal!
+  await page.click('[data-testid="open-proforma-btn"]');
+  await page.waitForSelector('[data-testid="developer-brief-modal"]', { timeout: 10000 });
+  const modalTxt = await page.locator('[data-testid="developer-brief-modal"]').innerText();
+  if (!/EST\. GDV/i.test(modalTxt) || !/2:1 SKY PLANE/i.test(modalTxt)) {
+    throw new Error("Pro-Forma / 2D Section modal missing expected content");
+  }
+  await page.screenshot({ path: path.join(OUT_DIR, "08-v02-proforma-section.png") });
+  console.log("   Captured 08-v02-proforma-section.png");
+  // Close modal
+  await page.locator('[data-testid="developer-brief-modal"] button').last().click();
+  await page.waitForTimeout(300);
 
   // Return to 3D City Map & Parcel #38608
   await page.getByRole("button", { name: /BACK TO 3D CITY MAP/i }).click();
@@ -119,6 +136,12 @@ async function main() {
   });
   await page.locator("aside").first().getByRole("button", { name: /Pracharat Sai 2 Parcel #38608/i }).click();
   await page.waitForTimeout(2400);
+
+  // Exercise Map Ground X-Ray Opacity Toggle!
+  await page.click('[data-testid="underground-xray-btn"]');
+  await page.waitForTimeout(700);
+  await page.click('[data-testid="underground-xray-btn"]');
+  await page.waitForTimeout(400);
 
   // Shot 3: Dusk Time-of-Day Lighting (19:00) + Glass Tower Palette
   console.log("3. Testing Dusk Time-of-Day & Palette Switch...");

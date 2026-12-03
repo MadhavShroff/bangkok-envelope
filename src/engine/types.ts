@@ -44,6 +44,8 @@ export interface ParcelMeta {
   landNo?: string;
   surveyNo?: string;
   isOfficialParcel: boolean;
+  assembledParcelCount?: number;
+  assembledParcelNos?: string[];
 }
 
 export interface PlotInput {
@@ -113,8 +115,23 @@ export interface RuleEvaluation {
   parkingFormulaLabel: string;
   condoParkingCliffTriggered: boolean;
 
-  // Transit TOD
+  // Transit TOD & Site Adversarial Warnings
   withinTransit500m: boolean;
+  siteWarnings?: string[];
+}
+
+export interface BasementLevel {
+  levelIndex: number; // 1 = B1, 2 = B2, 3 = B3
+  label: string; // "B1" | "B2" | "B3"
+  topElevationM: number; // e.g. 0.0, -3.2, -6.4
+  bottomElevationM: number; // e.g. -3.2, -6.4, -9.6
+  floorHeightM: number;
+  areaSqm: number;
+  stallsProvided: number;
+  setbackM: number;
+  polygons: Vec2[][];
+  rampStart: Vec2;
+  rampEnd: Vec2;
 }
 
 export interface FloorSlice {
@@ -187,6 +204,10 @@ export interface ConceptDesign {
   floorCount: number;
   podiumFloors: number;
   towerFloors: number;
+  basements: BasementLevel[];
+  basementDepthM: number;
+  basementStalls: number;
+  basementSetbackBasis: string;
   roofDeckHeightM: number;
   topHeightM: number;
   footprintSqm: number;

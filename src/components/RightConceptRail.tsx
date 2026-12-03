@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FileSpreadsheet,
   Layers,
   ShieldAlert,
   XCircle,
@@ -17,12 +18,14 @@ interface RightConceptRailProps {
   result: FeasibilityResult;
   activeConceptIndex: number;
   onSelectConcept: (index: number) => void;
+  onOpenBriefModal: () => void;
 }
 
 export function RightConceptRail({
   result,
   activeConceptIndex,
   onSelectConcept,
+  onOpenBriefModal,
 }: RightConceptRailProps) {
   const { concepts, rules } = result;
   const active: ConceptDesign = concepts[activeConceptIndex] ?? concepts[0];
@@ -32,13 +35,23 @@ export function RightConceptRail({
     <aside className="w-full lg:w-[430px] xl:w-[470px] shrink-0 border-l-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
       {/* CONCEPT SWITCHER (3 RESPONSIVE CONCEPTS) */}
       <section className="p-5 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold uppercase tracking-wider">
             CONCEPT DESIGNS ({concepts.length})
           </h2>
-          <Badge variant={active.compliant ? "pass" : "fail"} className="text-xs">
-            {active.passCount} PASS · {active.failCount} FAIL
-          </Badge>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenBriefModal}
+              data-testid="open-proforma-btn"
+              className="inline-flex items-center gap-1 px-2 py-1 border-2 border-[#0E0E0E] bg-[#D92B2B] text-white font-mono text-[10px] font-bold uppercase hover:bg-[#0E0E0E] transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3 h-3" /> PRO-FORMA
+            </button>
+            <Badge variant={active.compliant ? "pass" : "fail"} className="text-xs">
+              {active.passCount} PASS · {active.failCount} FAIL
+            </Badge>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-2">
@@ -156,13 +169,13 @@ export function RightConceptRail({
 
           <div className="p-4">
             <p className="font-mono text-xs font-bold uppercase text-[#57554F]">
-              PARKING STALLS
+              PARKING (PODIUM + U/G)
             </p>
             <p className="font-mono text-3xl font-bold leading-none mt-2">
               {active.parkingProvided}
             </p>
             <p className="font-mono text-xs text-[#57554F] mt-1.5">
-              REQ {active.parkingRequired} · {Math.round(active.parkingGfaSqm)} m² FAR
+              REQ {active.parkingRequired} · {active.basements.length}B (-{active.basementDepthM}m · {active.basementStalls} u/g)
             </p>
           </div>
         </div>

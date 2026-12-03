@@ -424,6 +424,7 @@ export interface ConceptRenderOptions {
   showSkyPlane: boolean;
   showBuilding: boolean;
   showFoliage?: boolean;
+  showBasements?: boolean;
   designIndex: number;
   palette?: MaterialPalette;
   hourOfDay?: number;
@@ -686,10 +687,140 @@ export function buildConceptThreeGroup(
       new THREE.BufferAttribute(new Float32Array(facadeBucket.metas), 4)
     );
     facadeMat = createFacadeShaderMaterial(palette, hourOfDay, clipHeightM);
-    group.add(new THREE.Mesh(fGeo, facadeMat));
+    const mainMesh = new THREE.Mesh(fGeo, facadeMat);
+    mainMesh.castShadow = true;
+    mainMesh.receiveShadow = true;
+    group.add(mainMesh);
     disposables.push(fGeo, facadeMat);
     drawCalls++;
     triangles += facadeBucket.positions.length / 9;
+
+    // 2B. Responsive Underground Parking Basements (B1-B3) + Sloped Ramp + MR 50 Cl. 4 Below-Ground Wireframe (3 Draw Calls!)
+    if ((options.showBasements ?? true) && concept.basements && concept.basements.length > 0) {
+      const bSlabPos: number[] = [];
+      const bSlabNorm: number[] = [];
+      const bWirePos: number[] = [];
+      const colSpots: Array<{ x: number; y: number; z0: number; z1: number }> = [];
+
+      for (const bl of concept.basements) {
+        for (const ring of bl.polygons) {
+          // Diaphragm wall + structural slab below z = 0
+          const bucket = { positions: bSlabPos, normals: bSlabNorm };
+          pushFlatExtrusion(bucket, ring, bl.bottomElevationM, bl.topElevationM - 0.12);
+
+          // Glowing cyan subterranean perimeter cage (visualizing MR 50 Cl. 4 6m below-ground setback!)
+          for (let i = 0; i < ring.length; i++) {
+            const a = ring[i];
+            const b = ring[(i + 1) % ring.length];
+            bWirePos.push(a[0], a[1], bl.bottomElevationM, b[0], b[1], bl.bottomElevationM);
+            bWirePos.push(a[0], a[1], bl.topElevationM, a[0], a[1], bl.bottomElevationM);
+          }
+
+          // Sample structural column grid (every 8.4m — standard 3-car Bangkok basement structural bay!)
+          if (bl.levelIndex === 1) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const [x, y] of ring) {
+              if (x < minX) minX = x;
+              if (y < minY) minY = y;
+              if (x > maxX) maxX = x;
+              if (y > maxY) maxY = y;
+            }
+            const step = Math.max(8.4, Math.max(maxX - minX, maxY - minY) / 6);
+            for (let gx = minX + 3.5; gx < maxX - 2.5 && colSpots.length < 36; gx += step) {
+              for (let gy = minY + 3.5; gy < maxY - 2.5 && colSpots.length < 36; gy += step) {
+                if (pointInPolygon([gx, gy], ring)) {
+                  colSpots.push({ x: gx, y: gy, z0: -concept.basementDepthM, z1: -0.1 });
+                }
+              }
+            }
+          }
+        }
+
+        // Sloped 3D Vehicle Entry Ramp descending from topElevationM -> bottomElevationM
+        const [rsx, rsy] = bl.rampStart;
+        const [rex, rey] = bl.rampEnd;
+        const rdx = rex - rsx;
+        const rdy = rey - rsy;
+        const rLen = Math.hypot(rdx, rdy);
+        if (rLen > 2.5) {
+          const halfW = 1.9; // 3.8m single-lane curved/straight ramp
+          const lx = (-rdy / rLen) * halfW;
+          const ly = (rdx / rLen) * halfW;
+          const zTop = bl.topElevationM - 0.15;
+          const zBot = bl.bottomElevationM + 0.15;
+          const p0: [number, number, number] = [rsx - lx, rsy - ly, zTop];
+          const p1: [number, number, number] = [rsx + lx, rsy + ly, zTop];
+          const p2: [number, number, number] = [rex + lx, rey + ly, zBot];
+          const p3: [number, number, number] = [rex - lx, rey - ly, zBot];
+          bSlabPos.push(
+            ...p0, ...p1, ...p2,
+            ...p0, ...p2, ...p3
+          );
+          for (let k = 0; k < 6; k++) bSlabNorm.push(0, 0, 1);
+          // Highlight ramp edges in wire
+          bWirePos.push(...p0, ...p3, ...p1, ...p2);
+        }
+      }
+
+      if (bSlabPos.length > 0) {
+        const bGeo = new THREE.BufferGeometry();
+        bGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(bSlabPos), 3));
+        bGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(bSlabNorm), 3));
+        const bMat = new THREE.MeshStandardMaterial({
+          color: 0x1e4a66,
+          roughness: 0.55,
+          metalness: 0.25,
+          transparent: true,
+          opacity: 0.58,
+          side: THREE.DoubleSide,
+        });
+        group.add(new THREE.Mesh(bGeo, bMat));
+        disposables.push(bGeo, bMat);
+        drawCalls++;
+        triangles += bSlabPos.length / 9;
+      }
+
+      if (bWirePos.length > 0) {
+        const wGeo = new THREE.BufferGeometry();
+        wGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(bWirePos), 3));
+        const wMat = new THREE.LineBasicMaterial({
+          color: 0x00c8ff,
+          transparent: true,
+          opacity: 0.92,
+        });
+        group.add(new THREE.LineSegments(wGeo, wMat));
+        disposables.push(wGeo, wMat);
+        drawCalls++;
+      }
+
+      if (colSpots.length > 0) {
+        const colGeo = new THREE.BoxGeometry(0.65, 0.65, 1);
+        const colMat = new THREE.MeshStandardMaterial({
+          color: 0x99d8eb,
+          roughness: 0.6,
+          metalness: 0.2,
+        });
+        const colInst = new THREE.InstancedMesh(colGeo, colMat, colSpots.length);
+        const arr = colInst.instanceMatrix.array as Float32Array;
+        for (let i = 0; i < colSpots.length; i++) {
+          const cs = colSpots[i];
+          const h = Math.max(1, cs.z1 - cs.z0);
+          const o = i * 16;
+          arr[o + 0] = 1;
+          arr[o + 5] = 1;
+          arr[o + 10] = h;
+          arr[o + 12] = cs.x;
+          arr[o + 13] = cs.y;
+          arr[o + 14] = cs.z0 + h * 0.5;
+          arr[o + 15] = 1;
+        }
+        colInst.instanceMatrix.needsUpdate = true;
+        group.add(colInst);
+        disposables.push(colGeo, colMat);
+        drawCalls++;
+        triangles += colSpots.length * 12;
+      }
+    }
 
     // 3. Rooftop / Amenity Infinity Pool & Timber Sky Deck (1 Draw Call!)
     if (showFoliage && poolDeckFloor && poolDeckFloor.polygons.length > 0) {

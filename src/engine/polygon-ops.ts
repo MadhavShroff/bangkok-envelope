@@ -5,8 +5,14 @@ import {
   Paths64,
   Point64,
 } from "clipper2-js";
-import type { Vec2 } from "./types";
-import { edgeInwardNormal, polygonArea, signedArea } from "./geo";
+import type { LngLat, Vec2 } from "./types";
+import {
+  anchoredUtmToLngLat,
+  edgeInwardNormal,
+  lngLatToAnchoredUtm,
+  polygonArea,
+  signedArea,
+} from "./geo";
 
 // 0.1 mm integer grid for Clipper2 boolean operations ONLY (never calling buggy ClipperOffset!)
 const SCALE = 10000;
@@ -368,6 +374,152 @@ export function computeOrientedBounds(
     spanV: maxV - minV,
     centerWorld: [midU * c - midV * s, midU * s + midV * c],
   };
+}
+
+/**
+ * Ramer-Douglas-Peucker simplification for pathological high-vertex input polygons.
+ */
+function simplifyRingRDP(ring: Vec2[], epsM: number): Vec2[] {
+  if (ring.length <= 12) return ring;
+  const distToSeg = (p: Vec2, a: Vec2, b: Vec2): number => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    if (l2 < 1e-10) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+    return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+  };
+  const rdp = (pts: Vec2[]): Vec2[] => {
+    if (pts.length <= 2) return pts;
+    let maxD = 0;
+    let idx = 0;
+    const end = pts.length - 1;
+    for (let i = 1; i < end; i++) {
+      const d = distToSeg(pts[i], pts[0], pts[end]);
+      if (d > maxD) {
+        maxD = d;
+        idx = i;
+      }
+    }
+    if (maxD > epsM) {
+      const left = rdp(pts.slice(0, idx + 1));
+      const right = rdp(pts.slice(idx));
+      return [...left.slice(0, -1), ...right];
+    }
+    return [pts[0], pts[end]];
+  };
+  const closed = [...ring, ring[0]];
+  const simp = rdp(closed);
+  if (simp.length >= 4) simp.pop();
+  return simp.length >= 3 ? simp : ring;
+}
+
+/**
+ * Adversarial Polygon Sanitizer ("Try to Break It" Guard):
+ * - Repairs self-intersecting / bowtie polygons via Clipper.Union(FillRule.NonZero)
+ * - Caps extreme vertex counts (> 64 verts) via RDP simplification
+ * - Guarantees strictly positive CCW area or empty array for degenerate slivers
+ */
+export function sanitizeInputPolygonCCW(rawRing: Vec2[]): {
+  ring: Vec2[];
+  repairedSelfIntersection: boolean;
+  simplifiedVertices: boolean;
+} {
+  if (rawRing.length < 3) {
+    return { ring: [], repairedSelfIntersection: false, simplifiedVertices: false };
+  }
+  let ring = rawRing.filter(
+    (p, i) =>
+      Number.isFinite(p[0]) &&
+      Number.isFinite(p[1]) &&
+      (i === 0 || Math.hypot(p[0] - rawRing[i - 1][0], p[1] - rawRing[i - 1][1]) > 0.05)
+  );
+  if (ring.length < 3) {
+    return { ring: [], repairedSelfIntersection: false, simplifiedVertices: false };
+  }
+
+  let simplifiedVertices = false;
+  if (ring.length > 64) {
+    ring = simplifyRingRDP(ring, 0.35);
+    if (ring.length > 64) ring = simplifyRingRDP(ring, 1.0);
+    simplifiedVertices = true;
+  }
+
+  // Detect segment-segment self-intersection in O(N^2) (N <= 64 is <0.02ms)
+  let selfIntersects = false;
+  const n = ring.length;
+  const orient = (a: Vec2, b: Vec2, c: Vec2) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const segsCross = (a: Vec2, b: Vec2, c: Vec2, d: Vec2) => {
+    const o1 = orient(a, b, c);
+    const o2 = orient(a, b, d);
+    const o3 = orient(c, d, a);
+    const o4 = orient(c, d, b);
+    return o1 * o2 < -1e-6 && o3 * o4 < -1e-6;
+  };
+  for (let i = 0; i < n && !selfIntersects; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segsCross(a, b, ring[j], ring[(j + 1) % n])) {
+        selfIntersects = true;
+        break;
+      }
+    }
+  }
+
+  if (selfIntersects) {
+    const fixed = fromPaths64(Clipper.Union(toPaths64([ring]), new Paths64(), FillRule.NonZero));
+    if (fixed.length > 0) {
+      fixed.sort((a, b) => polygonArea(b) - polygonArea(a));
+      return { ring: fixed[0], repairedSelfIntersection: true, simplifiedVertices };
+    }
+  }
+
+  if (signedArea(ring) < 0) ring = [...ring].reverse();
+  return { ring, repairedSelfIntersection: false, simplifiedVertices };
+}
+
+/**
+ * Multi-Parcel Chanote Assembly: Unions two adjacent WGS 84 parcel polygons
+ * cleanly in Anchored UTM 47N (with 0.35m snap tolerance for BMA digitization seams).
+ * Returns null if parcels are disjoint (not adjacent).
+ */
+export function unionParcelsLngLat(ringA: LngLat[], ringB: LngLat[]): LngLat[] | null {
+  if (ringA.length < 3 || ringB.length < 3) return null;
+  let aUtm = ringA.map((p) => lngLatToAnchoredUtm(p));
+  let bUtm = ringB.map((p) => lngLatToAnchoredUtm(p));
+  if (signedArea(aUtm) < 0) aUtm = aUtm.reverse();
+  if (signedArea(bUtm) < 0) bUtm = bUtm.reverse();
+
+  // First try exact union
+  let merged = fromPaths64(Clipper.Union(toPaths64([aUtm]), toPaths64([bUtm]), FillRule.NonZero));
+  if (merged.length !== 1) {
+    // Check if vertices are within 1.2m (common 1:1000 cadastral survey gap); bridge via tiny exact outset + inset
+    let minD = Infinity;
+    for (const pa of aUtm) {
+      for (const pb of bUtm) {
+        const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
+        if (d < minD) minD = d;
+      }
+    }
+    if (minD > 2.0) return null; // Truly non-adjacent parcels
+    const aExp = offsetPolygons([aUtm], 0.45);
+    const bExp = offsetPolygons([bUtm], 0.45);
+    const uExp = fromPaths64(Clipper.Union(toPaths64(aExp), toPaths64(bExp), FillRule.NonZero));
+    if (uExp.length !== 1) return null;
+    merged = offsetPolygons(uExp, -0.45);
+    if (merged.length !== 1) merged = uExp;
+  }
+
+  const outUtm = merged[0];
+  if (outUtm.length < 3) return null;
+  const simp = outUtm.length > 36 ? simplifyRingRDP(outUtm, 0.25) : outUtm;
+  return simp.map((p) => {
+    const ll = anchoredUtmToLngLat(p);
+    return [Number(ll[0].toFixed(6)), Number(ll[1].toFixed(6))] as LngLat;
+  });
 }
 
 /**

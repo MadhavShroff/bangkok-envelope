@@ -1,28 +1,116 @@
-# BKK // พ.4 ENVELOPE — Bangkok 3D Zoning & Concept Feasibility Studio (v0.1)
+# BKK // พ.3-6 Envelope — Bangkok 3D Real-Estate Feasibility & Zoning Studio
 
-A real-time browser-based 3D architectural feasibility tool for **Bangkok Zone พ.4** (Commercial Sub-Center, FAR 8:1, OSR 4.0%) built with **Next.js 15, React 19, shadcn/ui, MapLibre GL JS v5, Three.js, and Clipper2**.
+An interactive browser-based 3D feasibility studio for **Bangkok Zone พ.3-6 (Bang Sue / MRT Tao Poon Interchange)** under enacted **Bangkok Comprehensive Plan B.E. 2556 (2013)**, **Building Control Act B.E. 2522**, **Ministerial Regulations Nos. 55 & 33 (as amended by Nos. 42, 50, 69)**, **BMA Ordinance B.E. 2544**, and **NEQA EIA B.E. 2566**.
 
-## What v0.1 Delivers
+---
 
-1. **Authoritative Bangkok Zone พ.4 Legal Engine (Verified December 2026)**
-   - **Active Law:** Bangkok Comprehensive Plan **B.E. 2556 (2013)** (Clause 21 `พ.4`: FAR 8:1, OSR 4.0%, ≥50% permeable soil, Clauses 52–57 FAR bonus levers capped at +20% → 9.6:1). Includes July 2026 Draft 4th Revision (`LUP_July2026`) as a visual comparison overlay.
-   - **Building Control Stack:** Building Control Act B.E. 2522, Ministerial Regulation No. 55 (Clause 44 2:1 angular sky-exposure plane, Clause 46 corner wider-road rule, Clauses 41 & 50 front/side/rear setbacks, Clause 22 floor-to-floor heights), Ministerial Regulation No. 33 / 50 / 69 (≥23 m high-rise / ≥10,000 m² extra-large road-width ≥10 m / ≥18 m and ≥12 m frontage gates, 6 m perimeter fire loop & underground setback, fireman staging bays), BMA Building Control Ordinance B.E. 2544 (Clause 52 30%/10% plot open space contagion, Clauses 83–84 parking ratios including the 60 m² condo parking cliff & FAR-counted indoor parking), and NEQA EIA triggers.
-2. **Real 3D Bangkok Site Context (Zero API Key)**
-   - 987 real BMA 2026 buildings (`HID/BUILDING_2569`, 98.8% real measured heights) around `พ.4-2` / `พ.4-3` (Rama 9 / Asok–Din Daeng / Phetchaburi).
-   - Official BMA legal road widths (`ROAD_BMA`), enacted 2556 zoning polygons, 2026 Draft 4th Revision overlay, MRT/ARL transit stations (500 m TOD rule), OpenFreeMap vector basemap, optional Esri 0.5 m satellite layer, and live zero-auth **KartaView API 2.0** (CC BY-SA 4.0) street-level site photos.
-3. **Any Polygon Shape + Live Editing + Responsive Concepts**
-   - Draw any concave/convex polygon directly on the 3D map or drag any vertex live.
-   - Analytical 3D half-space envelope cage (Hertel-Mehlhorn convex decomposition + Sutherland-Hodgman 3D clipping) with toggleable statutory rules where every rule visibly reshapes the 3D volume.
-   - Three distinct responsive architectural concepts (`Max-Yield Tower/Low-Rise`, `Stepped Terrace Courtyard`, `Sub-23m / Zero-EIA Optimizer`) adapting across 5 geometric/legal breakpoints with exact 0.00% floor-area summation drift and a 12-clause pass/fail compliance checklist.
-4. **Tested Multi-Pipeline Benchmark Suite**
-   - Run `npm run bench` to compare 5 pipelines (`P1` Clipper2 stepped slicer, `P2` raw 3D half-space, `P3` `three-bvh-csg`, `P4` MapLibre native fill-extrusion, and `P5` optimized hybrid + drag mode) across 6 convex/concave/organic plots.
+## Core Capabilities
 
-## Commands
+- **Select, Assemble, or Draw Any Plot Shape:** Click any of **2,833 real surveyed BMA `BMA_PARCEL_01` Chanote parcels** (`1,272` inside `พ.3-6`), merge adjacent parcels via **Multi-Parcel Assembly (`ASSEMBLE +` / `Shift+Click`)**, or draw and sculpt arbitrary concave polygons live (draggable vertices, midpoint `+` insert, right-click delete).
+- **Unified Anchored UTM 47N (`EPSG:32647`):** All parcels, buildings, road widths, elevated viaducts, and Three.js meshes project into one Anchored UTM 47N Cartesian frame (`Origin: 13.8068°N, 100.5326°E`) with meridian convergence rotation (`-0.3658°`, reducing 400 m N-S drift from `2.54 m` to `0.9 mm`). Zero road overlap, `0.00%` floor-area sum drift.
+- **Four Distinct Architectural Typologies (100% Legally Compliant):**
+  1. **`01 / MAX-YIELD TOWER`** — Sculpted parking podium + slender high-rise pushing FAR and 2:1 limits with rooftop infinity pool.
+  2. **`02 / PIXELATED SKY-TERRACE`** — MahaNakhon-inspired shifting cantilevered corner sky-gardens with concrete soffits and instanced tropical terrace plantings.
+  3. **`03 / TWIN-WING SKYBRIDGE`** — Dual cross-ventilated wings separated by a central breeze canyon, linked by an elevated glazed skybridge, with separate MEP crowns per wing.
+  4. **`04 / COURTYARD ATRIUM (<23M)`** — Carved U-shaped tropical garden courtyard staying `< 22.9 m` (and `< 80` units / `< 4,000 m²` Zero-EIA on inner sois) to drop the `6 m` fire perimeter to `2 m–3 m`.
+- **Responsive Underground Parking (`B1–B3`) & Ground X-Ray Opacity:** Enforces **MR 50 Cl. 4 (`6.0 m` clear setback above AND below ground)** on high-rise/extra-large sites, models Bangkok soft-clay `B1–B3` excavation (`-3.2 m` to `-9.6 m`) with sloped entry ramps and structural column grids, and provides a live **Map Opacity / Underground X-Ray** slider in both the city map and Isolated 3D mode.
+- **Real 1:1 Surrounding Bangkok Context & Living Urban Scene:**
+  - `0–200 m` Focus Ring: **3,488 real BMA `BUILDING_2569` buildings** (`99.1%` measured heights up to `136.3 m` Niche Pride & `106.7 m` Ideo Mobi) with Esri `0.5 m` rooftop RGB, compiled into 1–2 WebGL draw calls via a custom Bangkok architectural ubershader with LRU hysteresis (`200 m` load / `260 m` unload) and click-to-hide (`< 0.05 ms`).
+  - Elevated 3D Infrastructure: **26 real road flyovers & MRT Blue (`13.5 m`) / Purple (`21.0 m`) viaducts** with piers, **MRT Tao Poon double-deck station concourse**, and **7 instanced bus stops**.
+  - Animated Urban Life (`4` draw calls, `< 0.15 ms/frame`): GPU-flapping tropical birds, Bangkok arterial cars & taxis, elevated MRT trains, and plaza pedestrians.
+- **Isolated 3D Turntable, Beautification & Developer Pro-Forma:** Dedicated 360° damped `OrbitControls` turntable with real directional PCF shadows, horizontal section-cut slider, 3 facade palettes (`TROPICAL` / `BRUTALIST` / `GLASS`), `07:00–20:00` Bangkok sun/dusk shader, **4-Concept Developer Pro-Forma + 2D Section SVG**, and 1-click JSON/Print brief export.
+
+---
+
+## Bangkok Legal Engine Summary
+
+| Regulation | Rule Implemented | Source |
+|---|---|---|
+| Base FAR / OSR | Zone `พ.3-6`: FAR `7:1`, OSR `4.5%` (Draft 4 preview `พ.8-2`: FAR `10:1`, OSR `3.5%`) | B.E. 2556 Cl. 20 / Draft 4 (Jul 2026) |
+| FAR Bonuses | Public plaza (`5×`), TOD Park-and-Ride (`≤ 500 m`), rainwater, green building — hard capped at `+20%` (`8.4:1` max) | B.E. 2556 Cl. 52–57 |
+| 2:1 Sky-Exposure Plane | `H ≤ 2 × (W_road + setback)` measured perpendicularly from the opposite road curb to absolute highest crown | MR 55 Cl. 44–46 |
+| High-Rise & Road Cliffs | Road `< 10 m` or frontage `< 12 m` blocks `≥ 23 m` & `≥ 10,000 m²`; `> 30,000 m²` requires continuous `≥ 18 m` road | MR 33 Cl. 2 |
+| Above & Below Ground Setbacks | Front (`0–6 m` by road width), side/rear (`2 m / 3 m`), high-rise/extra-large `6.0 m` clear loop **above and below ground** | MR 55 Cl. 41 & 50; MR 50 Cl. 4 |
+| Parking & 60 m² Cliff | Indoor podium & basement parking counts toward FAR; condo units `≥ 60 m²` jump to `1 stall / unit` | BMA 2544 Cl. 83–84 |
+| Permeable Open Space & EIA | `≥ 50%` of statutory open space as permeable soil; NEQA EIA triggers at `≥ 80` units or `≥ 4,000 m²` (condo/hotel) | B.E. 2556 Cl. 21; NEQA B.E. 2566 |
+
+---
+
+## Authoritative Data Provenance & Freshness
+
+All dataset dates are stored in [public/data/dataset-provenance.json](public/data/dataset-provenance.json) and surfaced live inside the studio (`07 // DATASET DATES` and `DATA & DATES` tab):
+
+| Layer | Dataset Date | Authority / Source |
+|---|---|---|
+| Enacted Zoning (`B.E. 2556`) | `2013-05-16` (Binding Dec 2026) | BMA CPUD ArcGIS `GI_Platform/กฎหมายผังเมือง/MapServer/1` |
+| Draft 4th Revision Zoning | `2026-07-27` (90-day exhibition closed `2026-11-09`) | BMA CPUD `Hosted/4__แผนผัง.../FeatureServer/11` |
+| Cadastral Parcels (`2,833`) | `2026-01-20` (Last ArcGIS edit) | BMA CPUD / DOL `Hosted/BMA_PARCEL_01/FeatureServer/0` |
+| 3D Buildings & Heights (`3,488`) | `2026` (`B.E. 2569` survey, `99.1%` measured) | BMA CPUD `HID/BUILDING_2569/FeatureServer/0` + OSM PIP cross-check |
+| Legal Road Widths & Curbs | `2025` (`B.E. 2568` 1:1000 basemap) | BMA `ROAD/ROAD_BMA` + `CPUD_Basemap_2568/MapServer/9` |
+| Elevated Flyovers, MRT & Bus Stops | `2026-12-03` (Live snapshot) | OpenStreetMap API v0.6 (`bridge=yes`, `layer>0`, `highway=bus_stop`) |
+| Rooftop RGB & Satellite Reference | `2026-03-05` | Esri World Imagery (Vantor WorldView-2 `0.5 m` z18) |
+| Street-Level Imagery | `2026-07-31` (Live proxy) | KartaView API 2.0 (`CC BY-SA 4.0`, via `/api/kartaview`) |
+
+---
+
+## Production Security & Adversarial Hardening
+
+- **Server-Only GIS Storage:** Raw `.geojson` datasets reside strictly in `server-data/` (never exposed under `public/`). Direct file download attempts return `HTTP 404`.
+- **Signed Same-Origin Binary Streaming:** `/api/scene-token` mints 5-minute HMAC-SHA256 session tokens bound to client IP and browser same-origin signals (`Sec-Fetch-Site`, `Origin`, `Referer`). `/api/scene-pack` enforces sliding-window rate limiting and streams per-request XOR-masked gzip binary frames (`application/octet-stream`, `Cache-Control: no-store`).
+- **Hardened HTTP Headers:** `next.config.ts` disables `productionBrowserSourceMaps` and sets strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `HSTS`.
+- **Adversarial Geometry Guards:** `sanitizeInputPolygonCCW` repairs self-intersecting bowtie polygons via `Clipper.Union(NonZero)`, simplifies pathological `> 64`-vertex polygons via RDP, clamps `NaN`/extreme inputs, and surfaces explicit warnings on mega-plots (`> 25,000 m²`), micro-slivers (`< 40 m²`), and out-of-zone locations.
+
+---
+
+## Repository Structure
+
+```text
+src/
+  app/
+    page.tsx                 # Studio entry
+    review/page.tsx          # SSR review hub & benchmark evidence
+    api/
+      kartaview/route.ts     # Live KartaView 2.0 street-photo proxy
+      scene-token/route.ts   # Ephemeral HMAC-SHA256 session token minter
+      scene-pack/route.ts    # Signed, rate-limited, XOR-masked binary GIS stream
+  components/
+    BangkokStudioApp.tsx     # Top-level state & layout
+    BangkokViewport3D.tsx    # MapLibre v5 + Three.js UTM 47N city viewport
+    IsolatedTurntable3D.tsx  # 360° OrbitControls studio turntable + PCF shadows + X-ray
+    LeftControlRail.tsx      # Parcel selector, beautification, statutory toggles, dataset dates
+    RightConceptRail.tsx     # 4 creative concepts, hero KPIs, 12-clause pass/fail checklist
+    DeveloperBriefModal.tsx  # 4-concept pro-forma table, 2D section SVG, JSON/PDF export
+    CoverageMapView.tsx      # Authoritative dataset freshness & Bangkok coverage audit
+  engine/
+    geo.ts                   # Exact WGS 84 <-> EPSG:32647 UTM 47N & meridian convergence
+    polygon-ops.ts           # Analytic offsets, O(N) 2:1 clipper, sanitizer, parcel union
+    bangkok-rules.ts         # Enacted B.E. 2556 + MR 55/33/50 + BMA 2544 + NEQA EIA engine
+    envelope-halfspace.ts    # Exact 3D half-space legal envelope + Hertel-Mehlhorn convex merge
+    concept-generator.ts     # 4 creative typologies + responsive B1-B3 underground parking
+    building-mesh-builder.ts # GPU procedural facade shader, foliage, pool, underground 3D
+    context-mesh-builder.ts  # 0-200m real neighbor ubershader + 3D flyovers/MRT/bus stops
+    living-scene.ts          # Instanced animated birds, cars, MRT trains & pedestrians
+    pipelines.ts             # Hybrid P5 solver & benchmark harness
+    presets.ts               # 4 official Tao Poon พ.3-6 Chanote presets + coverage matrix
+    __tests__/engine.test.ts # 13 deterministic legal, UTM, underground & adversarial tests
+  lib/
+    scene-security.ts        # Server HMAC signing, rate limiter, binary packer
+    scene-client.ts          # Client Web Streams binary frame decoder
+server-data/                 # Server-only GIS layers (bundled for /api/scene-pack, never public)
+scripts/
+  extract-taopoon-p36.py     # Authoritative BMA + OSM + Esri z18 extraction pipeline
+  benchmark-pipelines.ts     # Multi-pipeline speed & triangle benchmark harness
+  verify-v02-e2e.mjs         # Headless Chromium WebGL2 E2E & visual verification suite
+```
+
+---
+
+## Local Development & Verification
 
 ```bash
 npm install
-npm run dev      # Start studio on http://localhost:3456
-npm test         # Run Vitest legal & geometry test suite
-npm run bench    # Run 5-pipeline benchmark across 6 test plots
-npm run build    # Production Next.js build
+npm test            # 13 Vitest unit, legal, underground & adversarial tests
+npm run bench       # Multi-pipeline latency & triangle benchmark
+npm run dev         # Local dev server on http://localhost:3000
+npm run build       # Production Next.js 15 build
 ```
