@@ -17,7 +17,8 @@ export type BuildingArchKind =
   | "lowrise_condo"
   | "condo_tower"
   | "glass_tower"
-  | "mall_podium";
+  | "mall_podium"
+  | "transit_station";
 
 const ARCH_CODE: Record<BuildingArchKind, number> = {
   shophouse: 0,
@@ -26,6 +27,7 @@ const ARCH_CODE: Record<BuildingArchKind, number> = {
   condo_tower: 3,
   glass_tower: 4,
   mall_podium: 5,
+  transit_station: 5,
 };
 
 export interface IndexedBuilding {
@@ -57,17 +59,18 @@ function hexToRgb01(hex: string | undefined): [number, number, number] {
   return [r, g, b];
 }
 
-// Curated architectural tinting for iconic Tao Poon high-rise landmarks
-function refineLandmarkArch(b: {
+// Curated architectural tinting for iconic Bangkok high-rise landmarks & glass towers
+export function refineLandmarkArch(b: {
   id: number;
   h: number;
   arch: string;
   n: string;
 }): BuildingArchKind {
+  if (b.arch === "glass_tower") return "glass_tower";
+  if (b.arch === "transit_station") return "transit_station";
   if (b.h >= 75) return "condo_tower";
-  if (b.h >= 38) return b.arch === "glass_tower" ? "glass_tower" : "condo_tower";
-  const a = b.arch as BuildingArchKind;
-  if (a in ARCH_CODE) return a;
+  if (b.h >= 38) return "condo_tower";
+  if (Object.hasOwn(ARCH_CODE, b.arch)) return b.arch as BuildingArchKind;
   return b.h >= 18 ? "lowrise_condo" : "shophouse";
 }
 
@@ -263,18 +266,9 @@ export class ContextBuildingIndex {
   } {
     const t0 = performance.now();
     this.tick++;
-    const enterR =
-      opts?.enterRadiusM === undefined || opts.enterRadiusM === 200
-        ? 280
-        : opts.enterRadiusM;
-    const exitR =
-      opts?.exitRadiusM === undefined || opts.exitRadiusM === 260
-        ? 340
-        : opts.exitRadiusM;
-    const maxResident =
-      opts?.maxResident === undefined || opts.maxResident === 380
-        ? 480
-        : opts.maxResident;
+    const enterR = opts?.enterRadiusM ?? 280;
+    const exitR = opts?.exitRadiusM ?? 340;
+    const maxResident = opts?.maxResident ?? 480;
     const landmarkR = 560;
     const searchR = Math.max(exitR, landmarkR);
 
@@ -2555,7 +2549,7 @@ export function buildElevatedInfraGroup(
     inst.instanceMatrix.needsUpdate = true;
     inst.frustumCulled = false;
     group.add(inst);
-    disposables.push(cylGeo, cylMat);
+    disposables.push(cylGeo, cylMat, inst);
     drawCalls++;
     triangles += pierSpots.length * 32;
   }
@@ -2669,7 +2663,7 @@ export function buildElevatedInfraGroup(
     stopInst.instanceMatrix.needsUpdate = true;
     stopInst.frustumCulled = false;
     group.add(stopInst);
-    disposables.push(stopGeo, stopMat);
+    disposables.push(stopGeo, stopMat, stopInst);
     drawCalls++;
     triangles += busCoords.length * (sPos.length / 9);
   }

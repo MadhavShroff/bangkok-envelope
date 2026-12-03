@@ -9,11 +9,18 @@ import type {
 } from "./types";
 import { edgeLength, polygonArea, polygonPerimeter } from "./geo";
 
-// Bangkok Comprehensive Plan B.E. 2556 — Full City-Wide Zone Table (Commercial พ.1-พ.5 + Residential ย.3-ย.10)
-export const ZONE_STANDARDS: Record<
-  ZoneCode,
-  { baseFar: number; osrPct: number; clause: string; label: string; tdrEligible: boolean }
-> = {
+// Bangkok Comprehensive Plan B.E. 2556 — Full 28-Zone Table across all 50 Bangkok Districts
+export interface ZoneStandard {
+  baseFar: number;
+  osrPct: number;
+  clause: string;
+  label: string;
+  tdrEligible: boolean;
+  maxHeightCapM?: number;
+  restrictedReason?: string;
+}
+
+export const ZONE_STANDARDS: Record<ZoneCode, ZoneStandard> = {
   "พ.5": {
     baseFar: 10.0,
     osrPct: 3.0,
@@ -105,6 +112,136 @@ export const ZONE_STANDARDS: Record<
     label: "Low-Density Residential (ย.3)",
     tdrEligible: false,
   },
+  "ย.2": {
+    baseFar: 1.5,
+    osrPct: 20.0,
+    clause: "B.E. 2556 Cl. 9",
+    label: "Very Low-Density Residential (ย.2)",
+    tdrEligible: false,
+    maxHeightCapM: 15.0,
+  },
+  "ย.1": {
+    baseFar: 1.0,
+    osrPct: 40.0,
+    clause: "B.E. 2556 Cl. 8",
+    label: "Rural Conservation Residential (ย.1)",
+    tdrEligible: false,
+    maxHeightCapM: 12.0,
+  },
+  "ก.1": {
+    baseFar: 0.5,
+    osrPct: 100.0,
+    clause: "B.E. 2556 Cl. 29",
+    label: "Floodway Conservation Agriculture (ก.1)",
+    tdrEligible: false,
+    maxHeightCapM: 12.0,
+    restrictedReason: "Zone ก.1 floodway greenbelt restricts high-rise and large commercial buildings (FAR 0.5:1, OSR 100%).",
+  },
+  "ก.2": {
+    baseFar: 1.0,
+    osrPct: 40.0,
+    clause: "B.E. 2556 Cl. 30",
+    label: "Conservation Agriculture (ก.2)",
+    tdrEligible: false,
+    maxHeightCapM: 12.0,
+    restrictedReason: "Zone ก.2 agricultural conservation caps density at FAR 1.0:1, OSR 40%.",
+  },
+  "ก.3": {
+    baseFar: 0.5,
+    osrPct: 100.0,
+    clause: "B.E. 2556 Cl. 31",
+    label: "Floodway Rural Agriculture (ก.3)",
+    tdrEligible: false,
+    maxHeightCapM: 12.0,
+    restrictedReason: "Zone ก.3 floodway zone caps density at FAR 0.5:1, OSR 100%.",
+  },
+  "ก.4": {
+    baseFar: 1.0,
+    osrPct: 40.0,
+    clause: "B.E. 2556 Cl. 32",
+    label: "Rural & Agricultural (ก.4)",
+    tdrEligible: false,
+    maxHeightCapM: 12.0,
+    restrictedReason: "Zone ก.4 rural agriculture caps density at FAR 1.0:1, OSR 40%.",
+  },
+  "ก.5": {
+    baseFar: 1.0,
+    osrPct: 40.0,
+    clause: "B.E. 2556 Cl. 33",
+    label: "Suburban Agricultural (ก.5)",
+    tdrEligible: false,
+    maxHeightCapM: 12.0,
+    restrictedReason: "Zone ก.5 suburban agriculture caps density at FAR 1.0:1, OSR 40%.",
+  },
+  "ศ.1": {
+    baseFar: 3.0,
+    osrPct: 10.0,
+    clause: "B.E. 2556 Cl. 34",
+    label: "Thai Cultural Conservation (ศ.1)",
+    tdrEligible: false,
+    maxHeightCapM: 16.0,
+    restrictedReason: "Zone ศ.1 Rattanakosin / Thai Cultural Conservation enforces 16m heritage height limit.",
+  },
+  "ศ.2": {
+    baseFar: 4.0,
+    osrPct: 75.0,
+    clause: "B.E. 2556 Cl. 35",
+    label: "Cultural Heritage Conservation (ศ.2)",
+    tdrEligible: false,
+    maxHeightCapM: 16.0,
+    restrictedReason: "Zone ศ.2 Cultural Heritage zone enforces 16m height limit and 75% OSR.",
+  },
+  "อ.1": {
+    baseFar: 2.0,
+    osrPct: 15.0,
+    clause: "B.E. 2556 Cl. 25",
+    label: "General Industrial (อ.1)",
+    tdrEligible: false,
+    restrictedReason: "Zone อ.1 industrial district restricts residential condominium uses (FAR 2.0:1).",
+  },
+  "อ.2": {
+    baseFar: 1.5,
+    osrPct: 20.0,
+    clause: "B.E. 2556 Cl. 26",
+    label: "Warehouse & Industrial (อ.2)",
+    tdrEligible: false,
+    restrictedReason: "Zone อ.2 warehouse district restricts residential uses (FAR 1.5:1).",
+  },
+  "อ.3": {
+    baseFar: 1.0,
+    osrPct: 40.0,
+    clause: "B.E. 2556 Cl. 27",
+    label: "Specific Industrial (อ.3)",
+    tdrEligible: false,
+    restrictedReason: "Zone อ.3 specific industrial zone restricts residential/commercial towers (FAR 1.0:1).",
+  },
+  "ส.": {
+    baseFar: 0.0,
+    osrPct: 0.0,
+    clause: "B.E. 2556 Cl. 37",
+    label: "Government Institutions & Utilities (ส.)",
+    tdrEligible: false,
+    maxHeightCapM: 0,
+    restrictedReason: "Zone ส. is reserved for government institutions and public utilities; private development is restricted.",
+  },
+  "ทหาร": {
+    baseFar: 0.0,
+    osrPct: 0.0,
+    clause: "B.E. 2556 Cl. 37",
+    label: "Military Reservation (ทหาร)",
+    tdrEligible: false,
+    maxHeightCapM: 0,
+    restrictedReason: "Military reservation zone (ทหาร) prohibits private commercial/residential development.",
+  },
+  "ขาว": {
+    baseFar: 0.0,
+    osrPct: 0.0,
+    clause: "B.E. 2556 Cl. 36",
+    label: "River / Public Open Space (ขาว)",
+    tdrEligible: false,
+    maxHeightCapM: 0,
+    restrictedReason: "Public open space / waterway reserve (ขาว) prohibits private building development.",
+  },
 };
 
 export function normalizeZoneCode(raw: string | undefined | null): ZoneCode {
@@ -112,9 +249,13 @@ export function normalizeZoneCode(raw: string | undefined | null): ZoneCode {
   const norm = raw
     .trim()
     .replace(/[๐-๙]/g, (d) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(d)));
-  if (norm in ZONE_STANDARDS) return norm as ZoneCode;
+  if (Object.hasOwn(ZONE_STANDARDS, norm)) return norm as ZoneCode;
   const prefix = norm.split("-")[0];
-  if (prefix in ZONE_STANDARDS) return prefix as ZoneCode;
+  if (Object.hasOwn(ZONE_STANDARDS, prefix)) return prefix as ZoneCode;
+  // Handle subzones like "ทหาร14", "ขาว6" without hyphen delimiter
+  if (norm.startsWith("ทหาร")) return "ทหาร";
+  if (norm.startsWith("ขาว")) return "ขาว";
+  if (norm.startsWith("ส.")) return "ส.";
   return "พ.3";
 }
 
@@ -265,10 +406,13 @@ export function evaluateBangkokRules(
   const isCornerLot = validRoadEdges.length >= 2;
   const withinTransit500m = input.transitDistanceM <= 500;
 
-  const zoneStd = ZONE_STANDARDS[input.zoneCode] ?? ZONE_STANDARDS["พ.3"];
-  const useDraft4 = Boolean(input.draft4Preview);
+  const zoneStd = Object.hasOwn(ZONE_STANDARDS, input.zoneCode)
+    ? ZONE_STANDARDS[input.zoneCode]
+    : ZONE_STANDARDS["พ.3"];
+  const useDraft4 = Boolean(input.draft4Preview) && input.zoneCode === "พ.3";
   const baseFar = useDraft4 ? DRAFT4_TAOPOON_PREVIEW.baseFar : zoneStd.baseFar;
   const osrPct = useDraft4 ? DRAFT4_TAOPOON_PREVIEW.osrPct : zoneStd.osrPct;
+  const zoneClause = useDraft4 ? DRAFT4_TAOPOON_PREVIEW.clause : zoneStd.clause;
   const lawRegimeLabel = useDraft4
     ? `DRAFT 4 PREVIEW (พ.8-2 · FAR 10:1 · OSR 3.5% — NOT YET ENACTED)`
     : `ENACTED B.E. 2556 (${input.subzone} · FAR ${baseFar}:1 · OSR ${osrPct}%)`;
@@ -324,23 +468,31 @@ export function evaluateBangkokRules(
     : minOpenSpaceByBmaSqm;
   const minPermeableSoilSqm = minOpenSpaceByOsrAtMaxFarSqm * 0.5;
 
-  // MR 33 Road-Width & Frontage Gates
+  // MR 33 Road-Width, Frontage & Zone Height Gates
   let highRiseAllowed = true;
   let highRiseBlockReason: string | null = null;
   let maxGfaByRoadCapSqm = Infinity;
-  let maxHeightByLawM = 200;
+  let maxHeightByLawM =
+    typeof zoneStd.maxHeightCapM === "number" ? zoneStd.maxHeightCapM : 200;
+
+  if (typeof zoneStd.maxHeightCapM === "number" && zoneStd.maxHeightCapM < 23.0) {
+    highRiseAllowed = false;
+    highRiseBlockReason =
+      zoneStd.restrictedReason ??
+      `${zoneStd.label} caps building height at ${zoneStd.maxHeightCapM.toFixed(1)}m (${zoneStd.clause})`;
+  }
 
   if (input.ruleToggles.roadWidthHeightGate) {
     if (primary.roadWidthM < 10.0) {
       highRiseAllowed = false;
       highRiseBlockReason = `Road width ${primary.roadWidthM.toFixed(1)}m < 10.0m (MR 33 Cl. 2 blocks >=23m & >=10,000 m²)`;
       maxGfaByRoadCapSqm = 9999;
-      maxHeightByLawM = 22.9;
+      maxHeightByLawM = Math.min(maxHeightByLawM, 22.9);
     } else if (frontageWidthM < 12.0) {
       highRiseAllowed = false;
       highRiseBlockReason = `Road frontage ${frontageWidthM.toFixed(1)}m < 12.0m (MR 33 Cl. 2 blocks >=23m & >=10,000 m²)`;
       maxGfaByRoadCapSqm = 9999;
-      maxHeightByLawM = 22.9;
+      maxHeightByLawM = Math.min(maxHeightByLawM, 22.9);
     } else if (primary.roadWidthM < 18.0) {
       maxGfaByRoadCapSqm = 30000;
     }
@@ -383,8 +535,14 @@ export function evaluateBangkokRules(
     mixed_use: "Retail 1/20m² + Upper 1/60m² (BMA 2544 Cl. 84)",
   };
 
+  const siteWarnings: string[] = [];
+  if (zoneStd.restrictedReason) {
+    siteWarnings.push(zoneStd.restrictedReason);
+  }
+
   return {
     zoneCode: input.zoneCode,
+    zoneClause,
     subzone: input.subzone,
     lawRegimeLabel,
     plotAreaSqm,
@@ -418,6 +576,7 @@ export function evaluateBangkokRules(
     parkingFormulaLabel: parkingLabelMap[input.buildingType],
     condoParkingCliffTriggered,
     withinTransit500m,
+    siteWarnings: siteWarnings.length > 0 ? siteWarnings : undefined,
   };
 }
 
@@ -450,7 +609,11 @@ export function buildComplianceChecklist(
   eiaReason: string;
 } {
   const checks: ComplianceCheck[] = [];
-  const zoneClause = input.zoneCode === "พ.3" ? "B.E. 2556 Cl. 20 & 57" : "B.E. 2556 Cl. 21 & 57";
+  const baseZoneClause = rules.zoneClause || ZONE_STANDARDS[input.zoneCode]?.clause || "B.E. 2556 Cl. 20";
+  const farZoneClause =
+    input.draft4Preview && input.zoneCode === "พ.3"
+      ? "Draft 4 พ.8-2 Preview"
+      : `${baseZoneClause} & Cl. 57`;
 
   const farOk =
     !input.ruleToggles.farCap ||
@@ -458,7 +621,7 @@ export function buildComplianceChecklist(
   checks.push({
     id: "far",
     category: "ZONING",
-    clause: input.draft4Preview ? "Draft 4 พ.8-2 Preview" : zoneClause,
+    clause: farZoneClause,
     label: "Floor Area Ratio (FAR)",
     required: `<= ${rules.effectiveFar.toFixed(2)}:1 (Base ${rules.baseFar.toFixed(1)} + ${rules.appliedBonusPct.toFixed(1)}% bonus)`,
     actual: `${metrics.achievedFar.toFixed(2)}:1 (${Math.round(metrics.totalFarGfaSqm).toLocaleString("en-US")} m²)`,
@@ -472,7 +635,7 @@ export function buildComplianceChecklist(
   checks.push({
     id: "osr",
     category: "ZONING",
-    clause: input.zoneCode === "พ.3" ? "B.E. 2556 Cl. 20" : "B.E. 2556 Cl. 21",
+    clause: baseZoneClause,
     label: "Open Space Ratio (OSR)",
     required: `>= ${rules.osrPct.toFixed(1)}% of GFA (${Math.round(osrRequiredSqm).toLocaleString("en-US")} m²)`,
     actual: `${metrics.achievedOsrPct.toFixed(2)}% (${Math.round(metrics.openSpaceSqm).toLocaleString("en-US")} m²)`,
@@ -532,6 +695,10 @@ export function buildComplianceChecklist(
     metrics.isHighRise || metrics.isExtraLarge
       ? rules.setbacks.highRisePerimeterM
       : Math.max(rules.setbacks.frontM, rules.setbacks.sideRearMidM);
+  const setbacksEnforced =
+    metrics.isHighRise || metrics.isExtraLarge
+      ? input.ruleToggles.highRisePerimeter6m && input.ruleToggles.frontSetback
+      : input.ruleToggles.frontSetback && input.ruleToggles.sideRearSetback;
   checks.push({
     id: "setbacks",
     category: "GEOMETRY",
@@ -547,8 +714,10 @@ export function buildComplianceChecklist(
       metrics.isHighRise || metrics.isExtraLarge
         ? `>= ${rules.setbacks.highRisePerimeterM.toFixed(1)}m all-around (above & below ground)`
         : `Front ${rules.setbacks.frontM.toFixed(1)}m · Side/Rear ${metrics.roofDeckHeightM > 9 ? rules.setbacks.sideRearMidM.toFixed(1) : rules.setbacks.sideRearLowM.toFixed(1)}m`,
-    actual: `Enforced exactly on all ${reqPerimeter.toFixed(1)}m polygon offsets`,
-    status: "PASS",
+    actual: setbacksEnforced
+      ? `Enforced exactly on all ${reqPerimeter.toFixed(1)}m polygon offsets`
+      : "Setback rule waived in what-if inspection toggle",
+    status: setbacksEnforced ? "PASS" : "FAIL",
     detail:
       metrics.isHighRise || metrics.isExtraLarge
         ? "Includes 6m clear fire-truck loop and 6m basement wall setback."

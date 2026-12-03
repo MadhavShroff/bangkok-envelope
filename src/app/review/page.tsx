@@ -3,7 +3,7 @@ import path from "path";
 import Link from "next/link";
 import { BANGKOK_COVERAGE_MATRIX } from "@/engine/presets";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 
 interface BenchmarkJson {
   generatedAt: string;
@@ -60,105 +60,105 @@ interface DatasetProvenance {
 const SHOTS = [
   {
     file: "13-v05-bangkok-metro-lod0.png",
-    title: "00 // Full Metropolitan Bangkok 3D Skyline (LOD 0 — 50 Districts, 607 Zones, 446 Transit Lines & 30m DEM)",
+    title: "01 // Full Metropolitan Bangkok 3D Skyline (LOD 0 — 50 Districts, 607 Zones, 446 Transit Lines & 30m DEM)",
     caption:
       "City-wide LOD 0 view covering mainland Bangkok from Silom/Sathorn/ICONSIAM and Asoke/Sukhumvit through Rama 9 and Tao Poon out to Bang Na, Nonthaburi & outskirts with 3D vector skyline, all 607 enacted B.E. 2556 zoning polygons, all 446 BTS/MRT corridors, and 30m AWS Terrarium DEM terrain.",
   },
   {
     file: "14-v05-silom-cbd-lod2.png",
-    title: "00B // Mainland Silom / Chong Nonsi CBD (พ.5-6 · FAR 10:1 · LOD 2 Architectural Ubershader)",
+    title: "02 // Mainland Silom / Chong Nonsi CBD (พ.5-6 · FAR 10:1 · LOD 2 Architectural Ubershader)",
     caption:
       "One-click teleport into downtown Silom CBD automatically switches statutory rules to enacted พ.5-6 (FAR 10:1, OSR 3.0%), re-anchors the UTM 47N Three.js scene to <0.5mm precision, and compiles real BMA BUILDING_2569 downtown towers into the LOD 2 architectural ubershader.",
   },
   {
     file: "01-v02-taopoon-p36-hero.png",
-    title: "01 // Tao Poon พ.3-6 Hero — Unified Gestalt Control Dock + Real Chanote #38608",
+    title: "03 // Tao Poon พ.3-6 Hero — Unified Gestalt Control Dock + Real Chanote #38608",
     caption:
-      "Official BMA parcel aligned 1:1 on Anchored UTM 47N (EPSG:32647), 0-200m architectural ubershader buildings, MRT Blue (+14.5m) & Purple (+21.5m) viaducts, tropical foliage, and the compact collapsible top-right Gestalt control hub with ? legend and ⚙ visibility configurator.",
+      "Official BMA parcel aligned 1:1 on Anchored UTM 47N (EPSG:32647), 0-280m architectural ubershader buildings, MRT Blue (+14.5m) & Purple (+21.5m) viaducts, tropical foliage, and the compact collapsible top-right Gestalt control hub with ? legend and ⚙ visibility configurator.",
   },
   {
     file: "10-v04-underground-rail-xray.png",
-    title: "02 // Subterranean MRT Blue Line Twin Bored Tunnels (-16.5m) & Ground X-Ray",
+    title: "04 // Subterranean MRT Blue Line Twin Bored Tunnels (-16.5m) & Ground X-Ray",
     caption:
       "Live U/G RAIL toggle drops ground opacity to 36% to expose 3D MRT Blue Line bored twin tubes (Ø 6.3m at -16.5m), the cut-and-cover portal ramp (0.00m continuity gap), MRT Bang Sue BL11 station box, pedestrian subways (-5.0m), road tunnels (-5.5m), and Khlong Prapa culverts (-3.2m).",
   },
   {
     file: "11-v04-bma-official-map-overlay.png",
-    title: "03 // Official BMA 1:1000 City Basemap Overlay (CPUD_Basemap_2568)",
+    title: "05 // Official BMA 1:1000 City Basemap Overlay (CPUD_Basemap_2568)",
     caption:
       "Live toggleable BMA CPUD_Basemap_2568 1:1000 official Bangkok survey raster tiles proxied cleanly in EPSG:3857 via /api/bma-map-tile and aligned 1:1 beneath our parcels, buildings, and 3D envelope.",
   },
   {
     file: "12-v04-mobile-390x844.png",
-    title: "04 // Responsive Mobile Layout (390×844) — Collapsed Dock & Bottom Tab Switcher",
+    title: "06 // Responsive Mobile Layout (390×844) — Collapsed Dock & Bottom Tab Switcher",
     caption:
       "Dedicated mobile layout defaults the control dock collapsed (<4% canvas), dedicates >75% of screen height to the interactive 3D map with zero horizontal overflow, and switches cleanly between 3D MAP, PLOT & RULES, and CONCEPTS (4).",
   },
   {
     file: "15-v05-plot3-clean-hull.png",
-    title: "04B // Plot #3 Tao Poon 8m Soi (#148053) — Single Convex Hull Envelope & Zero Internal Lines",
+    title: "07 // Plot #3 Tao Poon 8m Soi (#148053) — Single Convex Hull Envelope & Zero Internal Lines",
     caption:
       "Mathematically rigorous single convex-hull legal envelope (24 tris / 19 exterior ridge edges, 0 internal diagonal lines) capping building crown strictly inside the 22.9m low-rise limit.",
   },
   {
     file: "16-v05-plot4-clean-hull.png",
-    title: "04C // Plot #4 Bang Sue Superblock (#1601) — Unified Non-Overlapping Hull & Zero Stacked Opacity",
+    title: "08 // Plot #4 Bang Sue Superblock (#1601) — Unified Non-Overlapping Hull & Zero Stacked Opacity",
     caption:
       "FrontSide translucent single convex-hull envelope eliminating all overlapping sub-prism walls and double-opacity dark-red artifacts, surrounded by 437 city-wide tropical trees and 12 MRT trains.",
   },
   {
     file: "17-v05-mobile-data-dates-list.png",
-    title: "04D // Mobile DATA & DATES (390×844) — Editorial Lists for Tables 1 & 3, Table 2 Intact",
+    title: "09 // Mobile DATA & DATES (390×844) — Editorial Lists for Tables 1 & 3, Table 2 Intact",
     caption:
       "Responsive mobile view converts Dataset Dates (Table 1) and Coverage Matrix (Table 3) into clean headerless stacked lists with zero horizontal overflow while preserving Table 2 as a table.",
   },
   {
     file: "02-v02-turntable-3d.png",
-    title: "02 // Twin-Wing Skybridge in Isolated 3D Turntable (360° Orbit + Section Cut)",
+    title: "10 // Twin-Wing Skybridge in Isolated 3D Turntable (360° Orbit + Section Cut)",
     caption:
       "Dual cross-ventilated wings separated by a central tropical breeze canyon and linked by an elevated glazed skybridge, shown inside Isolated 3D Turntable mode.",
   },
   {
     file: "07-v02-pixelated-sky-terrace.png",
-    title: "03 // Pixelated Sky-Terrace Tower (MahaNakhon-Inspired Shifting Sky-Gardens)",
+    title: "11 // Pixelated Sky-Terrace Tower (MahaNakhon-Inspired Shifting Sky-Gardens)",
     caption:
       "Alternating cantilevered sky-garden notches carved strictly inside the legal 3D envelope with instanced tropical terraces and concrete soffits (FAR 8.40, 27F, 91.2m).",
   },
   {
     file: "09-v03-street-realism-closeup.png",
-    title: "04 // Street-Level Realism — Sculpted Cars (LHT), Hovering EVE Pedestrians & BMA Curbs",
+    title: "12 // Street-Level Realism — Sculpted Cars (LHT), Hovering EVE Pedestrians & BMA Curbs",
     caption:
       "Close-up of sculpted sedans/taxis driving in Thailand Left-Hand Traffic on surveyed BMA 1:1000 asphalt carriageways while hovering EVE-style pedestrians glide along mathematically disjoint walkways (0 intersections, >=2.82m separation).",
   },
   {
     file: "08-v02-proforma-section.png",
-    title: "05 // 4-Concept Developer Pro-Forma & 2D Architectural Section Cut (Above + Underground)",
+    title: "13 // 4-Concept Developer Financial Brief & 2D Architectural Section Cut (Above + Underground)",
     caption:
       "Side-by-side GDV/cost/EIA feasibility table with 1-click JSON/PDF brief export and live 2D section SVG showing the 63.4° 2:1 sky plane and B1-B3 soft-clay underground excavation.",
   },
   {
     file: "03-v02-dusk-beautification.png",
-    title: "03 // Dusk Time-of-Day Lighting & Lit Windows (19:00 Bangkok)",
+    title: "14 // Dusk Time-of-Day Lighting & Lit Windows (19:00 Bangkok)",
     caption:
-      "Zero-rebuild (<0.05ms) GPU uniform update scrubbing Bangkok sun from day to dusk, illuminating deterministic interior windows across both the proposed concept tower and 0-200m surrounding real buildings.",
+      "Zero-rebuild (<0.05ms) GPU uniform update scrubbing Bangkok sun from day to dusk, illuminating deterministic interior windows across both the proposed concept tower and 0-280m surrounding real buildings.",
   },
   {
     file: "04-v02-8m-soi-cliff.png",
-    title: "04 // Real Parcel #148053 (8m Inner Soi) — Legal Cliff Auto-Response",
+    title: "15 // Real Parcel #148053 (8m Inner Soi) — Legal Cliff Auto-Response",
     caption:
-      "Surveyed inner-soi Chanote parcel triggers MR 33 Cl. 2 high-rise ban (<10m road → <23m & <10,000 m² cap), automatically switching to 8-storey low-rise with 0.00% area drift.",
+      "Surveyed inner-soi Chanote parcel triggers MR 33 Cl. 2 high-rise ban (<10m road → <23m & <10,000 m² cap), automatically switching to 6-storey low-rise with 0.00% area drift.",
   },
   {
     file: "05-v02-hide-context.png",
-    title: "05 // Individual & All-Context Building Hide Affordance",
+    title: "16 // Individual & All-Context Building Hide Affordance",
     caption:
       "Instant zero-rebuild hiding of individual surrounding buildings or entire city context via GPU vertex-visibility flag + MapLibre feature-state.",
   },
   {
     file: "06-v02-data-dates-coverage.png",
-    title: "06 // Explicit Dataset Dates, UTM 47N Audit & Coverage Matrix",
+    title: "17 // Explicit Dataset Dates, UTM 47N Audit & Coverage Matrix",
     caption:
-      "Full freshness provenance for all 8 authoritative BMA, OSM, Esri, and KartaView layers plus empirical Bangkok coverage matrix.",
+      "Full freshness provenance for all authoritative BMA, OSM, Esri, and KartaView layers plus empirical Bangkok coverage matrix.",
   },
 ];
 
@@ -242,7 +242,7 @@ export default function MorningReviewPage() {
               BKK // พ.3-6 ENVELOPE — METROPOLITAN REVIEW HUB (v0.5)
             </h1>
             <p className="font-mono text-xs font-bold uppercase text-[#57554F] mt-1">
-              ALL 50 BANGKOK DISTRICTS · UNIFIED 3-TIER LOD · EPSG:32647 UTM 47N · NOT SUBMITTED
+              ALL 50 BANGKOK DISTRICTS · UNIFIED 3-TIER LOD · EPSG:32647 UTM 47N · PRE-SUBMISSION REVIEW
             </p>
           </div>
         </div>
@@ -337,7 +337,7 @@ export default function MorningReviewPage() {
         </section>
 
         {/* SECTION 2: EXPLICIT DATASET DATES & PROVENANCE */}
-        {provenance && (
+        {provenance ? (
           <section className="space-y-4">
             <div className="border-b-2 border-[#0E0E0E] pb-3">
               <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
@@ -375,6 +375,10 @@ export default function MorningReviewPage() {
               </CardContent>
             </Card>
           </section>
+        ) : (
+          <div className="border-2 border-[#0E0E0E] bg-[#FAF9F5] p-4 font-mono text-xs text-[#D92B2B]">
+            Dataset provenance manifest (`public/data/dataset-provenance.json`) unavailable in this build.
+          </div>
         )}
 
         {/* SECTION 3: PIPELINE BENCHMARKS */}
@@ -388,7 +392,7 @@ export default function MorningReviewPage() {
             </h2>
           </div>
 
-          {bench && (
+          {bench ? (
             <Card>
               <CardContent className="p-0 overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -438,6 +442,10 @@ export default function MorningReviewPage() {
                 </table>
               </CardContent>
             </Card>
+          ) : (
+            <div className="border-2 border-[#0E0E0E] bg-[#FAF9F5] p-4 font-mono text-xs text-[#D92B2B]">
+              Pipeline benchmark data (`public/data/pipeline-benchmarks.json`) unavailable in this build.
+            </div>
           )}
         </section>
 

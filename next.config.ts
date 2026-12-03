@@ -13,9 +13,12 @@ const SECURITY_HEADERS = [
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
       "worker-src 'self' blob:",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://*.kartaview.org https://cdn.kartaview.org",
-      "connect-src 'self' https://tiles.openfreemap.org https://server.arcgisonline.com https://api.openstreetcam.org",
+      "img-src 'self' data: blob: https://server.arcgisonline.com https://tiles.openfreemap.org https://*.kartaview.org https://*.openstreetcam.org",
+      "connect-src 'self' https://tiles.openfreemap.org https://server.arcgisonline.com",
       "font-src 'self' data: https://tiles.openfreemap.org",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
       "frame-ancestors 'none'",
     ].join("; "),
   },
@@ -30,6 +33,7 @@ const nextConfig: NextConfig = {
   },
   outputFileTracingIncludes: {
     "/api/scene-pack": ["./server-data/**"],
+    "/review": ["./public/data/**"],
   },
   async headers() {
     return [

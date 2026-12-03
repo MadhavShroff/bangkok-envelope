@@ -77,6 +77,7 @@ All dataset dates are stored in [public/data/dataset-provenance.json](public/dat
 src/
   app/
     page.tsx                 # Studio entry
+    error.tsx                # Recoverable React Error Boundary
     review/page.tsx          # SSR review hub & benchmark evidence
     api/
       bangkok-stream/route.ts # Signed live 50-district BMA BUILDING_2569 tile stream (BK3D binary)
@@ -98,7 +99,7 @@ src/
     geo.ts                    # Exact WGS 84 <-> EPSG:32647 UTM 47N & meridian convergence
     lod-system.ts             # Unified 3-tier LOD (L0/L1/L2) across 5 asset classes with hysteresis
     polygon-ops.ts            # Analytic offsets, convexHullCCW, O(N) 2:1 clipper, sanitizer, union
-    bangkok-rules.ts          # 13-zone B.E. 2556 + MR 55/33/50 + BMA 2544 + NEQA EIA engine
+    bangkok-rules.ts          # All-28-zone B.E. 2556 + MR 55/33/50 + BMA 2544 + NEQA EIA engine
     envelope-halfspace.ts     # Unified convex-hull 3D half-space legal envelope (0 overlap, 0 seam)
     concept-generator.ts      # 4 creative typologies + strict crown containment + B1-B3 parking
     building-mesh-builder.ts  # GPU procedural facade shader, foliage, pool, underground 3D
@@ -106,10 +107,11 @@ src/
     living-scene.ts           # 437 city trees, 12 MRT trains, birds, LHT cars, EVE pedestrians
     pipelines.ts              # Hybrid P5 solver & benchmark harness
     presets.ts                # 4 Tao Poon พ.3-6 Chanote presets + 3 Mainland Bangkok CBD presets
-    __tests__/engine.test.ts  # 19 deterministic legal, hull, containment, UTM, LOD & mobility tests
+    __tests__/engine.test.ts  # 22 deterministic legal, 28-zone, parking, hull, containment, UTM & LOD tests
+    __tests__/security-and-api.test.ts # 8 security utility & live API route hardening tests
   lib/
-    scene-security.ts         # Server HMAC signing, rate limiter, binary packer
-    scene-client.ts           # Client Web Streams binary frame decoder
+    scene-security.ts         # Server HMAC signing, bounded rate limiter, true LRU + dedup, binary packer
+    scene-client.ts           # Shared-promise session token fetcher & Web Streams binary frame decoder
 server-data/                  # Server-only GIS layers (bundled for /api/scene-pack, never public)
 scripts/
   extract-bangkok-metro.py    # 50-district BMA zoning (607), BTS/MRT (460) & CBD buildings (2,896)
@@ -118,7 +120,6 @@ scripts/
   extract-underground-infra.py # Subterranean MRT/road/subway extractor & BMA deviance auditor
   benchmark-pipelines.ts      # Multi-pipeline speed & triangle benchmark harness
   test-ui-behavior.mjs        # 12 behavioral Playwright UI/UX tests (desktop 1440x900 + mobile 390x844)
-  verify-v02-e2e.mjs          # Full visual review screenshot capture harness
 ```
 
 ---
@@ -127,7 +128,8 @@ scripts/
 
 ```bash
 npm install
-npm test            # 19 Vitest unit, legal, hull, containment, UTM, mobility & LOD tests
+npm run lint        # ESLint 9 flat config check across src/ and scripts/
+npm test            # 30 Vitest unit, legal, 28-zone, security, API, hull, containment & LOD tests
 npm run test:e2e    # 12 real behavioral Playwright UI/UX integration tests (desktop + mobile + metro)
 npm run bench       # Multi-pipeline latency & triangle benchmark
 npm run dev         # Local dev server on http://localhost:3456

@@ -426,7 +426,6 @@ export interface ConceptRenderOptions {
   showBuilding: boolean;
   showFoliage?: boolean;
   showBasements?: boolean;
-  designIndex: number;
   palette?: MaterialPalette;
   hourOfDay?: number;
   clipHeightM?: number;
@@ -835,7 +834,7 @@ export function buildConceptThreeGroup(
         }
         colInst.instanceMatrix.needsUpdate = true;
         group.add(colInst);
-        disposables.push(colGeo, colMat);
+        disposables.push(colGeo, colMat, colInst);
         drawCalls++;
         triangles += colSpots.length * 12;
       }
@@ -954,7 +953,7 @@ export function buildConceptThreeGroup(
         }
         trunkInst.instanceMatrix.needsUpdate = true;
         group.add(trunkInst);
-        disposables.push(trunkGeo, trunkMat);
+        disposables.push(trunkGeo, trunkMat, trunkInst);
         drawCalls++;
         instancedElements += groundTrees.length;
       }
@@ -1009,7 +1008,7 @@ export function buildConceptThreeGroup(
         crownInst.instanceMatrix.needsUpdate = true;
         if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
         group.add(crownInst);
-        disposables.push(crownGeo, crownMat);
+        disposables.push(crownGeo, crownMat, crownInst);
         drawCalls++;
         instancedElements += totalCanopies;
         triangles += totalCanopies * 20;

@@ -839,11 +839,15 @@ function sampleTrack(
 
 export interface LivingSceneBundle {
   group: THREE.Group;
+  siteTreesGroup: THREE.Group;
   drawCalls: number;
-  carLaneCount: number;
-  walkwayCount: number;
   update: (timeSec: number) => void;
-  setPedestrianCenter: (centerUtm: Vec2, plotRingUtm: Vec2[]) => void;
+  setTrafficVisible: (visible: boolean) => void;
+  setPedestrianCenter: (
+    centerUtm: Vec2,
+    plotRingUtm: Vec2[],
+    siteBuildingsUtm?: Vec2[][]
+  ) => void;
   dispose: () => void;
 }
 
@@ -932,7 +936,7 @@ export function createLivingBangkokScene(
   const birdInst = new THREE.InstancedMesh(birdGeo, birdMat, BIRD_COUNT);
   birdInst.frustumCulled = false;
   group.add(birdInst);
-  disposables.push(birdGeo, birdMat);
+  disposables.push(birdGeo, birdMat, birdInst);
   drawCalls++;
 
   // 2. Sculpted 3D Cars & Bangkok Taxis on Verified LHT Car Lanes (2 Draw Calls)
@@ -985,7 +989,7 @@ export function createLivingBangkokScene(
     if (carBodyInst.instanceColor) carBodyInst.instanceColor.needsUpdate = true;
 
     group.add(carBodyInst, carDetailInst);
-    disposables.push(bodyGeo, bodyMat, detailGeo, detailMat);
+    disposables.push(bodyGeo, bodyMat, detailGeo, detailMat, carBodyInst, carDetailInst);
     drawCalls += 2;
   }
 
@@ -1039,7 +1043,7 @@ export function createLivingBangkokScene(
     if (eveBodyInst.instanceColor) eveBodyInst.instanceColor.needsUpdate = true;
 
     group.add(eveBodyInst, eveDetailInst);
-    disposables.push(bodyGeo, bodyMat, detailGeo, detailMat);
+    disposables.push(bodyGeo, bodyMat, detailGeo, detailMat, eveBodyInst, eveDetailInst);
     drawCalls += 2;
   }
 
@@ -1161,7 +1165,7 @@ export function createLivingBangkokScene(
     }
     if (trainShellInst.instanceColor) trainShellInst.instanceColor.needsUpdate = true;
     group.add(trainShellInst, trainDetailInst);
-    disposables.push(shellGeo, shellMat, detailGeo, detailMat);
+    disposables.push(shellGeo, shellMat, detailGeo, detailMat, trainShellInst, trainDetailInst);
     drawCalls += 2;
   }
 
@@ -1308,8 +1312,6 @@ export function createLivingBangkokScene(
   // so Silom, Asoke, Bang Na, or any active Bangkok site gets a lush green boulevard ring!
   const DYNAMIC_BROADLEAF_SLOTS = 56;
   const DYNAMIC_PALM_SLOTS = 24;
-  const totalBroadleafCount = staticBroadleaf.length + DYNAMIC_BROADLEAF_SLOTS;
-  const totalPalmCount = staticPalms.length + DYNAMIC_PALM_SLOTS;
 
   const { broadleafTrunkGeo, broadleafCrownGeo, palmGeo } = buildTropicalTreeGeometries();
   const trunkMatStd = new THREE.MeshStandardMaterial({
@@ -1329,64 +1331,100 @@ export function createLivingBangkokScene(
     side: THREE.DoubleSide,
   });
 
+  // Separate static Tao Poon foliage (in st.scene) from dynamic remote-district foliage (in st.siteScene at site-local 0,0)
+  // so Silom/Asoke/Bang Na boulevard trees inherit exact local UTM 47N precision with ZERO dual-anchor shift!
+  const siteTreesGroup = new THREE.Group();
   const broadleafTrunkInst = new THREE.InstancedMesh(
     broadleafTrunkGeo,
     trunkMatStd,
-    totalBroadleafCount
+    Math.max(1, staticBroadleaf.length)
   );
   const broadleafCrownInst = new THREE.InstancedMesh(
     broadleafCrownGeo,
     crownMatStd,
-    totalBroadleafCount
+    Math.max(1, staticBroadleaf.length)
   );
-  const palmInst = new THREE.InstancedMesh(palmGeo, palmMatStd, totalPalmCount);
+  const palmInst = new THREE.InstancedMesh(palmGeo, palmMatStd, Math.max(1, staticPalms.length));
   broadleafTrunkInst.frustumCulled = false;
   broadleafCrownInst.frustumCulled = false;
   palmInst.frustumCulled = false;
 
+  const dynBroadleafTrunkInst = new THREE.InstancedMesh(
+    broadleafTrunkGeo,
+    trunkMatStd,
+    DYNAMIC_BROADLEAF_SLOTS
+  );
+  const dynBroadleafCrownInst = new THREE.InstancedMesh(
+    broadleafCrownGeo,
+    crownMatStd,
+    DYNAMIC_BROADLEAF_SLOTS
+  );
+  const dynPalmInst = new THREE.InstancedMesh(palmGeo, palmMatStd, DYNAMIC_PALM_SLOTS);
+  dynBroadleafTrunkInst.frustumCulled = false;
+  dynBroadleafCrownInst.frustumCulled = false;
+  dynPalmInst.frustumCulled = false;
+
   const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
+  if (staticBroadleaf.length === 0) {
+    broadleafTrunkInst.setMatrixAt(0, zeroMatrix);
+    broadleafCrownInst.setMatrixAt(0, zeroMatrix);
+  }
   for (let i = 0; i < staticBroadleaf.length; i++) {
     broadleafTrunkInst.setMatrixAt(i, staticBroadleaf[i].trunkMat);
     broadleafCrownInst.setMatrixAt(i, staticBroadleaf[i].crownMat);
     broadleafCrownInst.setColorAt(i, broadleafColors[i]);
   }
   for (let i = 0; i < DYNAMIC_BROADLEAF_SLOTS; i++) {
-    const idx = staticBroadleaf.length + i;
-    broadleafTrunkInst.setMatrixAt(idx, zeroMatrix);
-    broadleafCrownInst.setMatrixAt(idx, zeroMatrix);
-    const isGold = i % 7 === 2; // ~14% Golden Shower among dynamic broadleaf (~10% of 80 total)
-    broadleafCrownInst.setColorAt(
-      idx,
+    dynBroadleafTrunkInst.setMatrixAt(i, zeroMatrix);
+    dynBroadleafCrownInst.setMatrixAt(i, zeroMatrix);
+    const isGold = i % 7 === 2;
+    dynBroadleafCrownInst.setColorAt(
+      i,
       isGold
         ? goldenShowerYellows[i % goldenShowerYellows.length]
         : rainTreeGreens[i % rainTreeGreens.length]
     );
+  }
+  if (staticPalms.length === 0) {
+    palmInst.setMatrixAt(0, zeroMatrix);
   }
   for (let i = 0; i < staticPalms.length; i++) {
     palmInst.setMatrixAt(i, staticPalms[i].mat);
     palmInst.setColorAt(i, palmColors[i]);
   }
   for (let i = 0; i < DYNAMIC_PALM_SLOTS; i++) {
-    const idx = staticPalms.length + i;
-    palmInst.setMatrixAt(idx, zeroMatrix);
-    palmInst.setColorAt(idx, palmTints[i % palmTints.length]);
+    dynPalmInst.setMatrixAt(i, zeroMatrix);
+    dynPalmInst.setColorAt(i, palmTints[i % palmTints.length]);
   }
 
   broadleafTrunkInst.instanceMatrix.needsUpdate = true;
   broadleafCrownInst.instanceMatrix.needsUpdate = true;
   palmInst.instanceMatrix.needsUpdate = true;
+  dynBroadleafTrunkInst.instanceMatrix.needsUpdate = true;
+  dynBroadleafCrownInst.instanceMatrix.needsUpdate = true;
+  dynPalmInst.instanceMatrix.needsUpdate = true;
   if (broadleafCrownInst.instanceColor) broadleafCrownInst.instanceColor.needsUpdate = true;
   if (palmInst.instanceColor) palmInst.instanceColor.needsUpdate = true;
+  if (dynBroadleafCrownInst.instanceColor) dynBroadleafCrownInst.instanceColor.needsUpdate = true;
+  if (dynPalmInst.instanceColor) dynPalmInst.instanceColor.needsUpdate = true;
 
   group.add(broadleafTrunkInst, broadleafCrownInst, palmInst);
+  siteTreesGroup.add(dynBroadleafTrunkInst, dynBroadleafCrownInst, dynPalmInst);
+  siteTreesGroup.visible = false;
   disposables.push(
     broadleafTrunkGeo,
     trunkMatStd,
     broadleafCrownGeo,
     crownMatStd,
     palmGeo,
-    palmMatStd
+    palmMatStd,
+    broadleafTrunkInst,
+    broadleafCrownInst,
+    palmInst,
+    dynBroadleafTrunkInst,
+    dynBroadleafCrownInst,
+    dynPalmInst
   );
   drawCalls += 3;
 
@@ -1427,20 +1465,48 @@ export function createLivingBangkokScene(
     }
     lampInst.instanceMatrix.needsUpdate = true;
     group.add(lampInst);
-    disposables.push(lampGeo, lampMat);
+    disposables.push(lampGeo, lampMat, lampInst);
     drawCalls++;
   }
 
   // Dynamically clears any static tree overlapping the active plot footprint AND places a lush
-  // ~80-tree multi-species Bangkok boulevard ring around any active metropolitan site
-  // (Silom, Asoke, Bang Na, or custom Bangkok sites) strictly clear of plot & ground car lanes!
-  const setPedestrianCenter = (centerUtm: Vec2, plotRingUtm: Vec2[]) => {
+  // ~80-tree multi-species Bangkok boulevard ring in site-local coordinates around any remote
+  // metropolitan site (Silom, Asoke, Bang Na) strictly clear of plot & surrounding CBD buildings!
+  const setPedestrianCenter = (
+    centerUtm: Vec2,
+    plotRingUtm: Vec2[],
+    siteBuildingsUtm?: Vec2[][]
+  ) => {
     const hasPlot = plotRingUtm.length >= 3;
     const isClearOfPlot = (pt: Vec2, marginM: number): boolean => {
       if (!hasPlot) return true;
       if (pointInPolygon(pt, plotRingUtm)) return false;
-      // signedDistToPolygon is negative outside the polygon (magnitude = distance to edge)
       return signedDistToPolygon(pt, plotRingUtm) <= -marginM;
+    };
+
+    // Precompute bounding boxes for surrounding CBD buildings so dynamic trees NEVER clip inside towers
+    const bldgChecks: Array<{ minX: number; minY: number; maxX: number; maxY: number; ring: Vec2[] }> = [];
+    if (siteBuildingsUtm && siteBuildingsUtm.length > 0) {
+      for (const ring of siteBuildingsUtm) {
+        if (ring.length < 3) continue;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const [bx, by] of ring) {
+          if (bx < minX) minX = bx;
+          if (by < minY) minY = by;
+          if (bx > maxX) maxX = bx;
+          if (by > maxY) maxY = by;
+        }
+        bldgChecks.push({ minX: minX - 2.6, minY: minY - 2.6, maxX: maxX + 2.6, maxY: maxY + 2.6, ring });
+      }
+    }
+
+    const isClearOfBuildings = (pt: Vec2): boolean => {
+      for (let i = 0; i < bldgChecks.length; i++) {
+        const b = bldgChecks[i];
+        if (pt[0] < b.minX || pt[0] > b.maxX || pt[1] < b.minY || pt[1] > b.maxY) continue;
+        if (pointInPolygon(pt, b.ring) || signedDistToPolygon(pt, b.ring) > -2.4) return false;
+      }
+      return true;
     };
 
     // 1. Mask out any static Tao Poon tree overlapping the active plot footprint (+2.4m setback)
@@ -1454,21 +1520,20 @@ export function createLivingBangkokScene(
       palmInst.setMatrixAt(i, clear ? staticPalms[i].mat : zeroMatrix);
     }
 
-    // 2. Populate 80 dynamic boulevard trees around remote Bangkok sites (Silom, Asoke, Bang Na)
-    //    or whenever static Tao Poon mobility data does not cover the active site!
+    // 2. Populate 80 dynamic boulevard trees in site-local (0,0) coordinates around remote Bangkok sites
     const distFromTaoPoon = Math.hypot(centerUtm[0], centerUtm[1]);
     const useDynamicRing = distFromTaoPoon > 650 || cityTreeCoords.length < 100;
+    siteTreesGroup.visible = useDynamicRing;
 
     if (!useDynamicRing) {
       for (let i = 0; i < DYNAMIC_BROADLEAF_SLOTS; i++) {
-        broadleafTrunkInst.setMatrixAt(staticBroadleaf.length + i, zeroMatrix);
-        broadleafCrownInst.setMatrixAt(staticBroadleaf.length + i, zeroMatrix);
+        dynBroadleafTrunkInst.setMatrixAt(i, zeroMatrix);
+        dynBroadleafCrownInst.setMatrixAt(i, zeroMatrix);
       }
       for (let i = 0; i < DYNAMIC_PALM_SLOTS; i++) {
-        palmInst.setMatrixAt(staticPalms.length + i, zeroMatrix);
+        dynPalmInst.setMatrixAt(i, zeroMatrix);
       }
     } else {
-      // Derive boulevard axis from plot front edge (edge 0) so trees align cleanly with Bangkok avenues!
       let fx = 1;
       let fy = 0;
       let plotR = 32;
@@ -1489,7 +1554,6 @@ export function createLivingBangkokScene(
       const nx = -fy;
       const ny = fx;
 
-      // Candidate boulevard & cross-avenue tree locations strictly clear of the active plot
       const dynPalms: Vec2[] = [];
       const dynBroad: Vec2[] = [];
       const placedAll: Vec2[] = [];
@@ -1497,6 +1561,7 @@ export function createLivingBangkokScene(
       const tryAdd = (pt: Vec2, target: Vec2[], limit: number, minGapM: number) => {
         if (target.length >= limit) return;
         if (!isClearOfPlot(pt, 4.8)) return;
+        if (!isClearOfBuildings(pt)) return;
         if (distFromTaoPoon <= 900 && minDistToGroundCar(pt) < 3.8) return;
         for (let k = 0; k < placedAll.length; k++) {
           const dx = pt[0] - placedAll[k][0];
@@ -1512,7 +1577,6 @@ export function createLivingBangkokScene(
         centerUtm[1] + u * fy + v * ny,
       ];
 
-      // A. Royal Palms framing BOTH sides of the main boulevard avenue (24 palms)
       const nearCurbV = -(plotR + 5.5);
       const farCurbV = -(plotR + 30.0);
       for (let k = -6; k <= 6; k++) {
@@ -1521,7 +1585,6 @@ export function createLivingBangkokScene(
         tryAdd(toWorld(u + 11.0, farCurbV), dynPalms, DYNAMIC_PALM_SLOTS, 11.0);
       }
 
-      // B. Lush Rain Trees & Golden Shower trees along outer boulevard, cross-avenues & plaza ring (56 trees)
       const rearBoulevardV = plotR + 14.0;
       const farRearV = plotR + 68.0;
       for (let k = -5; k <= 5; k++) {
@@ -1531,16 +1594,14 @@ export function createLivingBangkokScene(
         tryAdd(toWorld(u + 8.0, farCurbV - 14.0), dynBroad, DYNAMIC_BROADLEAF_SLOTS, 13.0);
         tryAdd(toWorld(u - 6.0, farRearV), dynBroad, DYNAMIC_BROADLEAF_SLOTS, 14.0);
       }
-      // Cross-street avenues on both sides of the plot
       for (const sideU of [-(plotR + 18), plotR + 18, -(plotR + 74), plotR + 74]) {
         for (let m = -4; m <= 4; m++) {
           tryAdd(toWorld(sideU, m * 24.0), dynBroad, DYNAMIC_BROADLEAF_SLOTS, 12.0);
         }
       }
-      // Outer organic Bangkok canopy ring to guarantee all 56 broadleaf + 24 palm slots stay richly populated
-      for (let i = 0; i < 48 && dynBroad.length < DYNAMIC_BROADLEAF_SLOTS; i++) {
-        const ang = (i / 48) * Math.PI * 2 + 0.17;
-        const rad = plotR + 28 + (i % 5) * 32;
+      for (let i = 0; i < 64 && dynBroad.length < DYNAMIC_BROADLEAF_SLOTS; i++) {
+        const ang = (i / 64) * Math.PI * 2 + 0.17;
+        const rad = plotR + 28 + (i % 6) * 28;
         tryAdd(
           [centerUtm[0] + Math.cos(ang) * rad, centerUtm[1] + Math.sin(ang) * rad],
           dynBroad,
@@ -1548,9 +1609,9 @@ export function createLivingBangkokScene(
           12.0
         );
       }
-      for (let i = 0; i < 32 && dynPalms.length < DYNAMIC_PALM_SLOTS; i++) {
-        const ang = (i / 32) * Math.PI * 2 + 0.31;
-        const rad = plotR + 18 + (i % 3) * 26;
+      for (let i = 0; i < 40 && dynPalms.length < DYNAMIC_PALM_SLOTS; i++) {
+        const ang = (i / 40) * Math.PI * 2 + 0.31;
+        const rad = plotR + 18 + (i % 4) * 24;
         tryAdd(
           [centerUtm[0] + Math.cos(ang) * rad, centerUtm[1] + Math.sin(ang) * rad],
           dynPalms,
@@ -1559,18 +1620,19 @@ export function createLivingBangkokScene(
         );
       }
 
+      // Position relative to centerUtm so siteTreesGroup inside st.siteScene aligns <0.5mm anywhere in Bangkok!
       for (let i = 0; i < DYNAMIC_BROADLEAF_SLOTS; i++) {
-        const idx = staticBroadleaf.length + i;
         if (i < dynBroad.length) {
-          const [tx, ty] = dynBroad[i];
+          const lx = dynBroad[i][0] - centerUtm[0];
+          const ly = dynBroad[i][1] - centerUtm[1];
           const isGold = i % 7 === 2;
           const sc = isGold ? 0.96 + (i % 3) * 0.12 : 1.15 + (i % 6) * 0.11;
           const rotZ = i * 1.19;
-          dummy.position.set(tx, ty, 0);
+          dummy.position.set(lx, ly, 0);
           dummy.rotation.set(0, 0, rotZ);
           dummy.scale.set(sc * 0.92, sc * 0.92, sc * 0.95);
           dummy.updateMatrix();
-          broadleafTrunkInst.setMatrixAt(idx, dummy.matrix);
+          dynBroadleafTrunkInst.setMatrixAt(i, dummy.matrix);
 
           dummy.rotation.set(0, 0, rotZ + 0.4);
           dummy.scale.set(
@@ -1579,25 +1641,25 @@ export function createLivingBangkokScene(
             sc * (isGold ? 0.95 : 0.88)
           );
           dummy.updateMatrix();
-          broadleafCrownInst.setMatrixAt(idx, dummy.matrix);
+          dynBroadleafCrownInst.setMatrixAt(i, dummy.matrix);
         } else {
-          broadleafTrunkInst.setMatrixAt(idx, zeroMatrix);
-          broadleafCrownInst.setMatrixAt(idx, zeroMatrix);
+          dynBroadleafTrunkInst.setMatrixAt(i, zeroMatrix);
+          dynBroadleafCrownInst.setMatrixAt(i, zeroMatrix);
         }
       }
 
       for (let i = 0; i < DYNAMIC_PALM_SLOTS; i++) {
-        const idx = staticPalms.length + i;
         if (i < dynPalms.length) {
-          const [tx, ty] = dynPalms[i];
-          const sc = 0.92 + (i % 4) * 0.10;
-          dummy.position.set(tx, ty, 0);
+          const lx = dynPalms[i][0] - centerUtm[0];
+          const ly = dynPalms[i][1] - centerUtm[1];
+          const sc = 0.92 + (i % 4) * 0.1;
+          dummy.position.set(lx, ly, 0);
           dummy.rotation.set(0, 0, i * 0.93);
           dummy.scale.set(sc, sc, sc * 1.02);
           dummy.updateMatrix();
-          palmInst.setMatrixAt(idx, dummy.matrix);
+          dynPalmInst.setMatrixAt(i, dummy.matrix);
         } else {
-          palmInst.setMatrixAt(idx, zeroMatrix);
+          dynPalmInst.setMatrixAt(i, zeroMatrix);
         }
       }
     }
@@ -1605,6 +1667,18 @@ export function createLivingBangkokScene(
     broadleafTrunkInst.instanceMatrix.needsUpdate = true;
     broadleafCrownInst.instanceMatrix.needsUpdate = true;
     palmInst.instanceMatrix.needsUpdate = true;
+    dynBroadleafTrunkInst.instanceMatrix.needsUpdate = true;
+    dynBroadleafCrownInst.instanceMatrix.needsUpdate = true;
+    dynPalmInst.instanceMatrix.needsUpdate = true;
+  };
+
+  let trafficVisible = true;
+  const setTrafficVisible = (visible: boolean) => {
+    trafficVisible = visible;
+    if (carBodyInst) carBodyInst.visible = visible;
+    if (carDetailInst) carDetailInst.visible = visible;
+    if (eveBodyInst) eveBodyInst.visible = visible;
+    if (eveDetailInst) eveDetailInst.visible = visible;
   };
 
   const update = (timeSec: number) => {
@@ -1626,8 +1700,8 @@ export function createLivingBangkokScene(
     }
     birdInst.instanceMatrix.needsUpdate = true;
 
-    // 2. Update sculpted cars driving in verified Thailand LHT lanes
-    if (carBodyInst && carDetailInst) {
+    // 2. Update sculpted cars driving in verified Thailand LHT lanes (LOD 2 only)
+    if (trafficVisible && carBodyInst && carDetailInst) {
       for (let i = 0; i < carAgents.length; i++) {
         const a = carAgents[i];
         const s = sampleTrack(a.track, a.offset + a.speed * timeSec, false);
@@ -1642,8 +1716,8 @@ export function createLivingBangkokScene(
       carDetailInst.instanceMatrix.needsUpdate = true;
     }
 
-    // 3. Update hovering EVE pedestrians gliding strictly along verified sidewalks & OSM footways!
-    if (eveBodyInst && eveDetailInst) {
+    // 3. Update hovering EVE pedestrians strictly on verified sidewalks & OSM footways (LOD 2 only)
+    if (trafficVisible && eveBodyInst && eveDetailInst) {
       for (let i = 0; i < pedAgents.length; i++) {
         const p = pedAgents[i];
         const s = sampleTrack(p.track, p.offset + p.speed * timeSec, true);
@@ -1708,10 +1782,10 @@ export function createLivingBangkokScene(
 
   return {
     group,
+    siteTreesGroup,
     drawCalls,
-    carLaneCount: carTracks.length,
-    walkwayCount: walkTracks.length,
     update,
+    setTrafficVisible,
     setPedestrianCenter,
     dispose: () => {
       for (const d of disposables) d.dispose();

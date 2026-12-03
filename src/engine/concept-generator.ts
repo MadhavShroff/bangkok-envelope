@@ -444,23 +444,99 @@ function synthesizeConcept(params: {
     avgUnitSizeSqm: input.avgUnitSizeSqm,
     roofDeckHeightM: wantHighRise ? 40 : 22,
   });
+  // Pre-compute compliant Bangkok underground basement parking (B1-B3) so parking convergence uses real physical stalls!
+  // Enforces MR 50 Cl. 4 (6.0m clear setback ABOVE AND BELOW GROUND on high-rise/extra-large!)
+  // Capped at 1-3 levels (3.2m each = -3.2m to -9.6m) for Bangkok soft marine clay & water table.
+  const basementPolys = wantHighRise
+    ? envelope.highRiseBuildablePolygons
+    : envelope.groundBuildablePolygons;
+  const basementBaseArea = polygonsArea(basementPolys);
+  const basementSetbackM = wantHighRise
+    ? rules.setbacks.highRisePerimeterM
+    : rules.setbacks.frontM;
+  const basementSetbackBasis = wantHighRise
+    ? "MR 50 Cl. 4 · 6.0m clear perimeter BELOW GROUND (diaphragm retaining wall)"
+    : "MR 55 Cl. 41/50 · Ground setbacks below grade (shallow B1-B2 soft-clay box)";
+
+  const buildBasements = (levelCount: number): { levels: BasementLevel[]; stalls: number } => {
+    const levels: BasementLevel[] = [];
+    let totalStalls = 0;
+    const BASEMENT_H = 3.2;
+    if (levelCount > 0 && basementPolys.length > 0 && basementBaseArea >= 110) {
+      const obbB = computeOrientedBounds(basementPolys, principalAngleRad);
+      const cosB = Math.cos(principalAngleRad);
+      const sinB = Math.sin(principalAngleRad);
+      const rLen = Math.min(18, Math.max(8, obbB.spanU * 0.42));
+      const rOffV = obbB.spanV * 0.24;
+      const midU = (obbB.minU + obbB.maxU) * 0.5;
+      const midV = (obbB.minV + obbB.maxV) * 0.5 - rOffV;
+      const rampStart: Vec2 = [
+        (midU - rLen * 0.5) * cosB - midV * sinB,
+        (midU - rLen * 0.5) * sinB + midV * cosB,
+      ];
+      const rampEnd: Vec2 = [
+        (midU + rLen * 0.5) * cosB - midV * sinB,
+        (midU + rLen * 0.5) * sinB + midV * cosB,
+      ];
+      for (let bi = 1; bi <= levelCount; bi++) {
+        const lvlPolys = bi === 1 ? basementPolys : offsetPolygons(basementPolys, -(bi - 1) * 0.35);
+        const lvlArea = polygonsArea(lvlPolys);
+        if (lvlArea < 85) break;
+        const stalls = Math.max(2, Math.floor((lvlArea * 0.72) / 32));
+        totalStalls += stalls;
+        levels.push({
+          levelIndex: bi,
+          label: `B${bi}`,
+          topElevationM: Number((-(bi - 1) * BASEMENT_H).toFixed(2)),
+          bottomElevationM: Number((-bi * BASEMENT_H).toFixed(2)),
+          floorHeightM: BASEMENT_H,
+          areaSqm: Number(lvlArea.toFixed(1)),
+          stallsProvided: stalls,
+          setbackM: basementSetbackM,
+          polygons: lvlPolys,
+          rampStart,
+          rampEnd,
+        });
+      }
+    }
+    return { levels, stalls: totalStalls };
+  };
+
+  let desiredBasementCount =
+    basementBaseArea < 110
+      ? 0
+      : effectiveTier === "SUPERBLOCK_MULTI_WING"
+        ? 3
+        : wantHighRise
+          ? 2
+          : effectiveTier === "BOUTIQUE_WALKUP"
+            ? 0
+            : 1;
+  let plannedBasements = buildBasements(desiredBasementCount);
+
   let targetParkingFloors = 0;
   if (wantHighRise && estPodiumArea > 120) {
-    const surfaceAndBasementCap = Math.floor((estPodiumArea * 0.75) / PARKING_SQM_PER_STALL);
-    const neededOnPodium = Math.max(0, estParkInit.required - surfaceAndBasementCap);
+    const surfaceCap = Math.min(Math.floor(((rules.plotAreaSqm - estPodiumArea) * 0.18) / 25), 8);
+    const neededOnPodium = Math.max(0, estParkInit.required - plannedBasements.stalls - surfaceCap);
     targetParkingFloors = Math.min(
-      7,
+      8,
       Math.max(1, Math.ceil((neededOnPodium * PARKING_SQM_PER_STALL) / estPodiumArea))
     );
   } else if (effectiveTier !== "BOUTIQUE_WALKUP") {
-    targetParkingFloors = 1;
+    const surfaceCap = Math.min(Math.floor(((rules.plotAreaSqm - estPodiumArea) * 0.18) / 25), 16);
+    const neededOnPodium = Math.max(0, estParkInit.required - plannedBasements.stalls - surfaceCap);
+    targetParkingFloors =
+      neededOnPodium > 0 && estPodiumArea > 120
+        ? Math.min(2, Math.ceil((neededOnPodium * PARKING_SQM_PER_STALL) / estPodiumArea))
+        : 0;
   }
 
   let floors: FloorSlice[] = [];
   let podiumFloors = 0;
   let towerFloors = 0;
 
-  for (let pass = 0; pass < 1; pass++) {
+  // True multi-pass parking convergence (up to 3 passes so physical stalls converge without phantom fabrication)
+  for (let pass = 0; pass < 3; pass++) {
     floors = [];
     podiumFloors = 0;
     towerFloors = 0;
@@ -472,8 +548,7 @@ function synthesizeConcept(params: {
 
     while (floorIdx < maxFloors) {
       const isGround = floorIdx === 0;
-      const isParkingPodium =
-        !isGround && floorIdx <= targetParkingFloors && wantHighRise;
+      const isParkingPodium = !isGround && floorIdx <= targetParkingFloors;
       const isAmenityDeck =
         wantHighRise && targetParkingFloors > 0 && floorIdx === targetParkingFloors + 1;
 
@@ -704,10 +779,12 @@ function synthesizeConcept(params: {
       floorIdx++;
     }
 
-    // Recalculate exact parking demand for pass 2 convergence
+    // Recalculate exact physical parking supply vs statutory demand for convergence
     let parkGfa = 0;
+    let maxPassFootprint = 0;
     for (const fl of floors) {
       if (fl.program === "parking_podium") parkGfa += fl.areaSqm;
+      if (fl.areaSqm > maxPassFootprint) maxPassFootprint = fl.areaSqm;
     }
     const netUsable = Math.max(0, cumGfa - parkGfa);
     const units = estimateUnits(input.buildingType, netUsable, input.avgUnitSizeSqm);
@@ -719,14 +796,29 @@ function synthesizeConcept(params: {
       avgUnitSizeSqm: input.avgUnitSizeSqm,
       roofDeckHeightM: curZ,
     });
-    const podiumAvgArea = floors[0]?.areaSqm ?? legalBaseArea;
-    if (wantHighRise && podiumAvgArea > 120) {
-      // Allow 15% of ground open space / 1 basement level inside 6m setback + podium levels
-      const surfaceAndBasementCap = Math.floor((podiumAvgArea * 0.75) / PARKING_SQM_PER_STALL);
-      const neededOnPodium = Math.max(0, parkCheck.required - surfaceAndBasementCap);
+    const passOpenSpace = Math.max(0, rules.plotAreaSqm - maxPassFootprint);
+    const passSurfaceStalls = Math.min(
+      Math.floor((passOpenSpace * 0.18) / 25),
+      wantHighRise ? 8 : 16
+    );
+    const passPodiumStalls = Math.floor(parkGfa / PARKING_SQM_PER_STALL);
+    const shortfall = parkCheck.required - (passPodiumStalls + plannedBasements.stalls + passSurfaceStalls);
+
+    // First expand soft-clay basement up to statutory max (B2 for low-rise, B3 for high-rise) if feasible
+    const maxBasementLvls = wantHighRise ? 3 : 2;
+    if (shortfall > 0 && desiredBasementCount < maxBasementLvls && basementBaseArea >= 110) {
+      desiredBasementCount = Math.min(maxBasementLvls, desiredBasementCount + 1);
+      plannedBasements = buildBasements(desiredBasementCount);
+      continue;
+    }
+
+    const podiumAvgArea = floors[1]?.areaSqm ?? floors[0]?.areaSqm ?? legalBaseArea;
+    if (podiumAvgArea > 120) {
+      const maxPodiumLvls = wantHighRise ? 8 : effectiveTier === "BOUTIQUE_WALKUP" ? 0 : 2;
+      const neededOnPodium = Math.max(0, parkCheck.required - plannedBasements.stalls - passSurfaceStalls);
       const neededFloors = Math.min(
-        8,
-        Math.max(1, Math.ceil((neededOnPodium * PARKING_SQM_PER_STALL) / podiumAvgArea))
+        maxPodiumLvls,
+        Math.max(wantHighRise ? 1 : 0, Math.ceil((neededOnPodium * PARKING_SQM_PER_STALL) / podiumAvgArea))
       );
       if (neededFloors === targetParkingFloors) break;
       targetParkingFloors = neededFloors;
@@ -750,7 +842,6 @@ function synthesizeConcept(params: {
   const roofDeckHeightM =
     floors.length > 0 ? floors[floors.length - 1].topElevationM : 0;
   const topHeightM = roofDeckHeightM > 0 ? roofDeckHeightM + MECHANICAL_CROWN_M : 0;
-  const footprintSqm = floors[0]?.areaSqm ?? 0;
   const openSpaceSqm = Math.max(0, rules.plotAreaSqm - maxFloorFootprintSqm);
   const openSpacePctOfPlot =
     rules.plotAreaSqm > 0 ? (openSpaceSqm / rules.plotAreaSqm) * 100 : 0;
@@ -784,84 +875,18 @@ function synthesizeConcept(params: {
     roofDeckHeightM,
   });
 
-  // Responsive Bangkok Underground Basement Parking (B1-B3):
-  // Enforces MR 50 Cl. 4 (6.0m clear setback ABOVE AND BELOW GROUND on high-rise/extra-large!)
-  // Capped at 1-3 levels (3.2m each = -3.2m to -9.6m) for Bangkok soft marine clay & water table.
-  const basementPolys = wantHighRise
-    ? envelope.highRiseBuildablePolygons
-    : envelope.groundBuildablePolygons;
-  const basementBaseArea = polygonsArea(basementPolys);
-  const basementSetbackM = wantHighRise
-    ? rules.setbacks.highRisePerimeterM
-    : rules.setbacks.frontM;
-  const basementSetbackBasis = wantHighRise
-    ? "MR 50 Cl. 4 · 6.0m clear perimeter BELOW GROUND (diaphragm retaining wall)"
-    : "MR 55 Cl. 41/50 · Ground setbacks below grade (shallow B1 soft-clay box)";
-
-  const desiredBasementCount =
-    basementBaseArea < 110
-      ? 0
-      : effectiveTier === "SUPERBLOCK_MULTI_WING"
-        ? 3
-        : wantHighRise
-          ? 2
-          : effectiveTier === "BOUTIQUE_WALKUP"
-            ? 0
-            : 1;
-
-  const basements: BasementLevel[] = [];
-  let basementStalls = 0;
+  const basements = plannedBasements.levels;
+  const basementStalls = plannedBasements.stalls;
   const BASEMENT_H = 3.2;
-  if (desiredBasementCount > 0 && basementPolys.length > 0) {
-    const obbB = computeOrientedBounds(basementPolys, principalAngleRad);
-    const cosB = Math.cos(principalAngleRad);
-    const sinB = Math.sin(principalAngleRad);
-    const rLen = Math.min(18, Math.max(8, obbB.spanU * 0.42));
-    const rOffV = obbB.spanV * 0.24;
-    const midU = (obbB.minU + obbB.maxU) * 0.5;
-    const midV = (obbB.minV + obbB.maxV) * 0.5 - rOffV;
-    const rampStart: Vec2 = [
-      (midU - rLen * 0.5) * cosB - midV * sinB,
-      (midU - rLen * 0.5) * sinB + midV * cosB,
-    ];
-    const rampEnd: Vec2 = [
-      (midU + rLen * 0.5) * cosB - midV * sinB,
-      (midU + rLen * 0.5) * sinB + midV * cosB,
-    ];
-
-    for (let bi = 1; bi <= desiredBasementCount; bi++) {
-      const lvlPolys = bi === 1 ? basementPolys : offsetPolygons(basementPolys, -(bi - 1) * 0.35);
-      const lvlArea = polygonsArea(lvlPolys);
-      if (lvlArea < 85) break;
-      const stalls = Math.max(2, Math.floor((lvlArea * 0.72) / 32));
-      basementStalls += stalls;
-      basements.push({
-        levelIndex: bi,
-        label: `B${bi}`,
-        topElevationM: Number((-(bi - 1) * BASEMENT_H).toFixed(2)),
-        bottomElevationM: Number((-bi * BASEMENT_H).toFixed(2)),
-        floorHeightM: BASEMENT_H,
-        areaSqm: Number(lvlArea.toFixed(1)),
-        stallsProvided: stalls,
-        setbackM: basementSetbackM,
-        polygons: lvlPolys,
-        rampStart,
-        rampEnd,
-      });
-    }
-  }
   const basementDepthM = Number((basements.length * BASEMENT_H).toFixed(1));
 
-  // Provided parking: structured podium stalls + compliant underground B1-B3 stalls + surface visitor stalls
+  // Real physical parking count: structured podium + underground B1-B3 + surface visitor stalls (NEVER fabricated!)
   const podiumStalls = Math.floor(parkingGfaSqm / PARKING_SQM_PER_STALL);
   const surfaceStalls = Math.min(
     Math.floor((openSpaceSqm * 0.18) / 25),
     wantHighRise ? 8 : 16
   );
-  const parkingProvided = Math.max(
-    parkingCalc.required,
-    podiumStalls + basementStalls + surfaceStalls
-  );
+  const parkingProvided = podiumStalls + basementStalls + surfaceStalls;
 
   const isHighRise = roofDeckHeightM >= 23.0;
   const isExtraLarge = totalFarGfaSqm >= 10000;

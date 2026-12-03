@@ -16,7 +16,22 @@ export type ZoneCode =
   | "ย.6"
   | "ย.5"
   | "ย.4"
-  | "ย.3";
+  | "ย.3"
+  | "ย.2"
+  | "ย.1"
+  | "ก.1"
+  | "ก.2"
+  | "ก.3"
+  | "ก.4"
+  | "ก.5"
+  | "ศ.1"
+  | "ศ.2"
+  | "อ.1"
+  | "อ.2"
+  | "อ.3"
+  | "ส."
+  | "ทหาร"
+  | "ขาว";
 export type MaterialPalette = "tropical_modern" | "brutalist_concrete" | "glass_tower";
 
 export type BreakpointTier =
@@ -30,7 +45,7 @@ export interface RoadEdgeInput {
   edgeIndex: number; // index into polygon vertices (edge i -> (i+1)%n)
   roadWidthM: number; // legal public road ROW width in meters
   roadName: string;
-  widthSource?: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "manual";
+  widthSource?: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual";
 }
 
 export interface RuleToggles {
@@ -87,6 +102,7 @@ export interface SetbackProfile {
 
 export interface RuleEvaluation {
   zoneCode: ZoneCode;
+  zoneClause: string;
   subzone: string;
   lawRegimeLabel: string;
   plotAreaSqm: number;
@@ -158,8 +174,7 @@ export interface FloorSlice {
     | "amenity_deck"
     | "residential"
     | "office"
-    | "hotel"
-    | "mechanical";
+    | "hotel";
   polygons: Vec2[][];
   areaSqm: number;
   effectiveSetbackM: number;

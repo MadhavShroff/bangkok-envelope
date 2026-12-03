@@ -34,9 +34,11 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from pathlib import Path
 
-DATA_DIR = "/home/madhavshroff/projects/bangkok-envelope/server-data"
-PROV_PATH = "/home/madhavshroff/projects/bangkok-envelope/public/data/dataset-provenance.json"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = str(REPO_ROOT / "server-data")
+PROV_PATH = str(REPO_ROOT / "public" / "data" / "dataset-provenance.json")
 OUT_PATH = os.path.join(DATA_DIR, "tao-poon-underground.geojson")
 
 # Wide corridor bbox covering Tao Poon พ.3-6 + Bang Sue underground portal + Bang Sue MRT station
@@ -378,7 +380,8 @@ print(f"   BMA Official MRT Blue Line segments: {len(bma_blue_segs)} · Purple L
 print("3. Computing Mathematical Deviance Audit in Anchored UTM 47N (EPSG:32647)...")
 
 # 3a. Portal Topological Continuity Deviance vs existing server-data/osm-elevated-infra.geojson
-elev_fc = json.load(open(os.path.join(DATA_DIR, "osm-elevated-infra.geojson"), encoding="utf-8"))
+with open(os.path.join(DATA_DIR, "osm-elevated-infra.geojson"), encoding="utf-8") as fp:
+    elev_fc = json.load(fp)
 elev_portal_east_pts = []
 for f in elev_fc.get("features", []):
     p = f.get("properties") or {}
@@ -390,22 +393,26 @@ for f in elev_fc.get("features", []):
             elev_portal_east_pts.append(east)
 
 viaduct_to_portal_gaps = []
-for ep in elev_portal_east_pts:
-    ex, ey = to_m(ep[0], ep[1])
-    best = min(math.hypot(ex - to_m(wp[0], wp[1])[0], ey - to_m(wp[0], wp[1])[1]) for wp in portal_west_pts)
-    viaduct_to_portal_gaps.append(best)
+if portal_west_pts:
+    for ep in elev_portal_east_pts:
+        ex, ey = to_m(ep[0], ep[1])
+        best = min(math.hypot(ex - to_m(wp[0], wp[1])[0], ey - to_m(wp[0], wp[1])[1]) for wp in portal_west_pts)
+        viaduct_to_portal_gaps.append(best)
 
 portal_to_bored_gaps = []
-for pe in portal_east_pts:
-    px, py = to_m(pe[0], pe[1])
-    best = min(math.hypot(px - to_m(bw[0], bw[1])[0], py - to_m(bw[0], bw[1])[1]) for bw in bored_west_pts)
-    portal_to_bored_gaps.append(best)
+if bored_west_pts:
+    for pe in portal_east_pts:
+        px, py = to_m(pe[0], pe[1])
+        best = min(math.hypot(px - to_m(bw[0], bw[1])[0], py - to_m(bw[0], bw[1])[1]) for bw in bored_west_pts)
+        portal_to_bored_gaps.append(best)
 
 max_viaduct_portal_dev_m = round(max(viaduct_to_portal_gaps) if viaduct_to_portal_gaps else 0.0, 4)
 max_portal_bored_dev_m = round(max(portal_to_bored_gaps) if portal_to_bored_gaps else 0.0, 4)
 
 # 3b. Cross-Source Lateral Deviance: OSM Underground + Portal + Elevated MRT Blue Line vs Official BMA CPUD_Basemap_2568 Layer 3
 def compute_lateral_deviance(osm_lines, ref_segs):
+    if not ref_segs:
+        return {"sampleCount": 0, "meanM": 0.0, "rmsM": 0.0, "p95M": 0.0, "maxM": 0.0}
     dists = []
     for ln in osm_lines:
         for px, py in resample_utm(ln, step_m=5.0):
@@ -434,14 +441,15 @@ dev_underground_vs_bma = compute_lateral_deviance(
 # vs (2) Deep TBM Curve East of Bang Sue (> 100.5412E) where BMA surface basemap uses schematic centerline
 portal_station_dists = []
 deep_curve_dists = []
-for ln in (osm_blue_underground_lines + osm_blue_portal_lines):
-    for px, py in resample_utm(ln, step_m=5.0):
-        lon_est = ANCHOR_LON + px / M_PER_DEG_LON
-        best = min(dist_pt_seg(px, py, a[0], a[1], b[0], b[1]) for a, b in bma_blue_segs)
-        if lon_est <= 100.5412:
-            portal_station_dists.append(best)
-        else:
-            deep_curve_dists.append(best)
+if bma_blue_segs:
+    for ln in (osm_blue_underground_lines + osm_blue_portal_lines):
+        for px, py in resample_utm(ln, step_m=5.0):
+            lon_est = ANCHOR_LON + px / M_PER_DEG_LON
+            best = min(dist_pt_seg(px, py, a[0], a[1], b[0], b[1]) for a, b in bma_blue_segs)
+            if lon_est <= 100.5412:
+                portal_station_dists.append(best)
+            else:
+                deep_curve_dists.append(best)
 
 def summarize_dists(dists):
     if not dists:
@@ -460,18 +468,7 @@ dev_portal_station_vs_bma = summarize_dists(portal_station_dists)
 dev_deep_curve_vs_bma = summarize_dists(deep_curve_dists)
 dev_elevated_vs_bma = compute_lateral_deviance(osm_blue_elevated_lines, bma_blue_segs)
 
-# 3c. Cross-check underground MRT Blue Line against surface BMA road corridors (verifies tunnel follows public ROW)
-roads_fc = json.load(open(os.path.join(DATA_DIR, "bma-roads.geojson"), encoding="utf-8"))
-road_segs = []
-for f in roads_fc.get("features", []):
-    g = f.get("geometry") or {}
-    lines = [g["coordinates"]] if g.get("type") == "LineString" else g.get("coordinates", [])
-    for ln in lines:
-        pts = [to_m(c[0], c[1]) for c in ln]
-        for i in range(len(pts) - 1):
-            road_segs.append((pts[i], pts[i + 1]))
-
-# 3d. Vertical Cover Safety Check: MRT Blue bored tunnel crown (-16.5 + 3.15 = -13.35m) vs max B3 basement (-9.6m)
+# 3c. Vertical Cover Safety Check: MRT Blue bored tunnel crown (-16.5 + 3.15 = -13.35m) vs max B3 basement (-9.6m)
 tunnel_crown_m = -16.5 + 6.3 * 0.5  # -13.35 m AGL
 deepest_b3_basement_m = -9.6
 vertical_clay_buffer_m = round(abs(tunnel_crown_m - deepest_b3_basement_m), 2)

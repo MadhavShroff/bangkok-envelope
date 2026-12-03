@@ -56,12 +56,27 @@ interface DatasetProvenance {
 
 export function CoverageMapView() {
   const [provenance, setProvenance] = useState<DatasetProvenance | null>(null);
+  const [provenanceError, setProvenanceError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/data/dataset-provenance.json")
-      .then((r) => r.json())
-      .then((d) => setProvenance(d))
-      .catch(() => null);
+    const controller = new AbortController();
+    fetch("/data/dataset-provenance.json", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((d) => {
+        if (!controller.signal.aborted) {
+          setProvenance(d as DatasetProvenance);
+          setProvenanceError(null);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setProvenanceError("Dataset provenance manifest could not be loaded.");
+        }
+      });
+    return () => controller.abort();
   }, []);
 
   return (
@@ -84,6 +99,11 @@ export function CoverageMapView() {
       </div>
 
       {/* Authoritative Dataset Dates & Freshness Table (User-Required!) */}
+      {provenanceError && !provenance && (
+        <div className="border-2 border-[#0E0E0E] bg-[#FAF9F5] p-4 font-mono text-xs font-bold text-[#D92B2B]">
+          {provenanceError}
+        </div>
+      )}
       {provenance && (
         <Card className="min-w-0 max-w-full">
           <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
@@ -205,7 +225,7 @@ export function CoverageMapView() {
             <CardTitle className="text-2xl">26 VIADUCTS + MRT</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p className="font-bold">Blue (13.5m) + Purple (21m) + Flyovers</p>
+            <p className="font-bold">Blue (+14.5m) + Purple (+21.5m) + Flyovers</p>
             <p className="text-[#57554F]">
               Real OSM bridge/layer alignments rendered as 3D decks, concrete piers, MRT Tao Poon interchange station concourse, and 7 bus stop shelters.
             </p>

@@ -192,8 +192,16 @@ export function ViewportControlDock({
       try {
         const saved = window.localStorage.getItem(STORAGE_KEY);
         if (saved) {
-          const parsed = JSON.parse(saved) as Partial<DockGroupVisibility>;
-          setGroupVis({ ...DEFAULT_GROUP_VIS, ...parsed });
+          const parsed: unknown = JSON.parse(saved);
+          if (parsed && typeof parsed === "object") {
+            const p = parsed as Record<string, unknown>;
+            setGroupVis({
+              modes: typeof p.modes === "boolean" ? p.modes : DEFAULT_GROUP_VIS.modes,
+              layers3d: typeof p.layers3d === "boolean" ? p.layers3d : DEFAULT_GROUP_VIS.layers3d,
+              subsurface: typeof p.subsurface === "boolean" ? p.subsurface : DEFAULT_GROUP_VIS.subsurface,
+              camera: typeof p.camera === "boolean" ? p.camera : DEFAULT_GROUP_VIS.camera,
+            });
+          }
         }
       } catch {
         // Ignore storage read errors

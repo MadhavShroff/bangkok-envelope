@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import type { ConceptDesign, FeasibilityResult, PlotInput } from "@/engine/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,19 +14,63 @@ interface DeveloperBriefModalProps {
   onClose: () => void;
 }
 
-// Indicative Q4 2026 Tao Poon / Bang Sue MRT Interchange benchmarks (THB / sqm)
+// Indicative Q4 2026 Bangkok district benchmarks (THB / sqm) calibrated by B.E. 2556 zone tier
+function getDistrictBenchmark(plot: PlotInput): {
+  label: string;
+  condoThb: number;
+  hotelThb: number;
+  officeThb: number;
+  mixedThb: number;
+} {
+  if (plot.zoneCode === "พ.5") {
+    return {
+      label: "CORE CBD (SILOM / ASOKE)",
+      condoThb: 265_000,
+      hotelThb: 210_000,
+      officeThb: 195_000,
+      mixedThb: 235_000,
+    };
+  }
+  if (plot.zoneCode === "พ.4" || plot.zoneCode === "ย.10") {
+    return {
+      label: "CBD SUB-CENTER (พ.4 / ย.10)",
+      condoThb: 185_000,
+      hotelThb: 160_000,
+      officeThb: 148_000,
+      mixedThb: 170_000,
+    };
+  }
+  if (plot.zoneCode === "พ.3" || plot.zoneCode === "พ.2" || plot.zoneCode === "ย.9") {
+    return {
+      label: "TAO POON / TRANSIT CORRIDOR",
+      condoThb: 128_000,
+      hotelThb: 118_000,
+      officeThb: 110_000,
+      mixedThb: 124_000,
+    };
+  }
+  return {
+    label: "OUTER BANGKOK CORRIDOR",
+    condoThb: 98_000,
+    hotelThb: 92_000,
+    officeThb: 88_000,
+    mixedThb: 95_000,
+  };
+}
+
 function computeProForma(plot: PlotInput, c: ConceptDesign) {
   const sellableRatio = plot.buildingType === "office" ? 0.82 : 0.78;
   const sellableNlaSqm = c.netUsableSqm * sellableRatio;
+  const bench = getDistrictBenchmark(plot);
 
   const pricePerSqmThb =
     plot.buildingType === "condo"
-      ? 128_000 // Tao Poon MRT interchange transit condo benchmark
+      ? bench.condoThb
       : plot.buildingType === "hotel"
-        ? 118_000
+        ? bench.hotelThb
         : plot.buildingType === "office"
-          ? 110_000
-          : 124_000;
+          ? bench.officeThb
+          : bench.mixedThb;
 
   const aboveCostPerSqm = c.isHighRise ? 33_500 : 24_500;
   const basementGfa = c.basements.reduce((s, b) => s + b.areaSqm, 0);
@@ -45,6 +89,7 @@ function computeProForma(plot: PlotInput, c: ConceptDesign) {
     buildCostThbM,
     netDevValueM,
     grossMarginPct,
+    pricePerSqmThb,
     eiaMonths: c.eiaRequired ? "9–12 mo" : "0 mo (Fast)",
   };
 }
@@ -57,6 +102,15 @@ export function DeveloperBriefModal({
   onClose,
 }: DeveloperBriefModalProps) {
   const { rules, concepts } = result;
+  const bench = getDistrictBenchmark(plot);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const handleExportJson = () => {
     const payload = {
@@ -105,15 +159,16 @@ export function DeveloperBriefModal({
       })),
     };
 
+    const safeId = plot.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "site";
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bkk-p36-feasibility-${plot.id}.json`;
+    a.download = `bkk-feasibility-${safeId}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // Scale exact 2D Architectural Section SVG (Road + 2:1 Sky Plane + Tower + Underground B1-B3!)
@@ -146,6 +201,12 @@ export function DeveloperBriefModal({
     <div
       className="fixed inset-0 z-50 bg-[#0E0E0E]/75 flex items-center justify-center p-4 md:p-8"
       data-testid="developer-brief-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Developer Feasibility Brief"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="bg-[#FAF9F5] border-2 border-[#0E0E0E] shadow-[8px_8px_0px_#0E0E0E] max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
@@ -184,10 +245,10 @@ export function DeveloperBriefModal({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold uppercase tracking-wider">
-                01 // SIDE-BY-SIDE 4-CONCEPT PRO-FORMA (INDICATIVE Q4 2026 TAO POON COMPS)
+                01 // SIDE-BY-SIDE 4-CONCEPT FINANCIAL PRO-FORMA (INDICATIVE Q4 2026 {bench.label} COMPS)
               </h3>
               <Badge variant="outline" className="font-mono text-[10px]">
-                ฿128K/M² CONDO · SOFT-CLAY BASEMENT MODEL
+                ฿{Math.round(bench.condoThb / 1000)}K/M² BENCHMARK · SOFT-CLAY BASEMENT MODEL
               </Badge>
             </div>
             <div className="border-2 border-[#0E0E0E] overflow-x-auto">

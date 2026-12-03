@@ -355,30 +355,3 @@ export function principalOrientationRad(ring: Vec2[], preferredEdgeIndex?: numbe
   }
   return bestAngle;
 }
-
-export function boundingBox2D(ring: Vec2[]): {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-  width: number;
-  height: number;
-} {
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  for (const [x, y] of ring) {
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  }
-  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
-}
-
-export function utmDistanceMeters(a: LngLat, b: LngLat): number {
-  const ua = lngLatToUtm47N(a);
-  const ub = lngLatToUtm47N(b);
-  return Math.hypot(ub[0] - ua[0], ub[1] - ua[1]);
-}

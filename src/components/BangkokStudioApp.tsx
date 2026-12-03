@@ -65,7 +65,7 @@ export function BangkokStudioApp() {
     };
   }, [isDraggingVertex]);
 
-  // Run exact Bangkok Zone พ.3-6 solver synchronously
+  // Run exact Bangkok zoning solver synchronously (pure useMemo; sync ref in useEffect)
   const result = useMemo(() => {
     if (isDraggingVertex && lastFullConceptsRef.current && lastFullConceptsRef.current.length === 4) {
       const only = STRATEGY_ORDER[activeConceptIndex] ?? "max_yield";
@@ -78,10 +78,14 @@ export function BangkokStudioApp() {
         concepts: updated,
       };
     }
-    const full = runFeasibilityHybridOpt(plot);
-    lastFullConceptsRef.current = full.concepts;
-    return full;
+    return runFeasibilityHybridOpt(plot);
   }, [plot, isDraggingVertex, activeConceptIndex]);
+
+  useEffect(() => {
+    if (!isDraggingVertex && result.concepts.length === 4) {
+      lastFullConceptsRef.current = result.concepts;
+    }
+  }, [isDraggingVertex, result.concepts]);
 
   const activeConcept =
     result.concepts[activeConceptIndex] ?? result.concepts[0];
@@ -89,7 +93,10 @@ export function BangkokStudioApp() {
   const handleSelectPreset = useCallback((preset: PlotInput) => {
     setIsDrawing(false);
     setIsDraggingVertex(false);
-    setPlot((prev) => ({ ...preset, draft4Preview: prev.draft4Preview }));
+    setPlot((prev) => ({
+      ...preset,
+      draft4Preview: preset.zoneCode === "พ.3" ? prev.draft4Preview : false,
+    }));
     setActiveConceptIndex(0);
   }, []);
 
@@ -98,7 +105,12 @@ export function BangkokStudioApp() {
       polygonLngLat: LngLat[];
       parcelMeta: ParcelMeta;
       inP36: boolean;
-      autoSnapRoad: { edgeIndex: number; roadWidthM: number; roadName: string };
+      autoSnapRoad: {
+        edgeIndex: number;
+        roadWidthM: number;
+        roadName: string;
+        widthSource?: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual";
+      };
       transitDistanceM: number;
     }) => {
       setIsDrawing(false);
@@ -107,6 +119,7 @@ export function BangkokStudioApp() {
         ...prev,
         id: `parcel-${payload.parcelMeta.fid ?? Date.now()}`,
         name: `Chanote Parcel #${payload.parcelMeta.parcelNo || payload.parcelMeta.fid}`,
+        zoneCode: "พ.3",
         subzone: payload.inP36 ? "พ.3-6" : "พ.3 (Adj.)",
         parcelMeta: payload.parcelMeta,
         polygonLngLat: payload.polygonLngLat,
@@ -115,7 +128,7 @@ export function BangkokStudioApp() {
             edgeIndex: payload.autoSnapRoad.edgeIndex,
             roadWidthM: payload.autoSnapRoad.roadWidthM,
             roadName: payload.autoSnapRoad.roadName,
-            widthSource: "bma_road_width",
+            widthSource: payload.autoSnapRoad.widthSource ?? "bma_road_width",
           },
         ],
         transitDistanceM: payload.transitDistanceM,
@@ -145,7 +158,12 @@ export function BangkokStudioApp() {
       newRing: LngLat[],
       opts?: {
         isDragging?: boolean;
-        autoSnapRoad?: { edgeIndex: number; roadWidthM: number; roadName: string };
+        autoSnapRoad?: {
+          edgeIndex: number;
+          roadWidthM: number;
+          roadName: string;
+          widthSource?: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual";
+        };
         transitDistanceM?: number;
         detectedZone?: { zoneCode: ZoneCode; subzone: string };
       }
@@ -159,13 +177,14 @@ export function BangkokStudioApp() {
                 edgeIndex: opts.autoSnapRoad.edgeIndex,
                 roadWidthM: opts.autoSnapRoad.roadWidthM,
                 roadName: opts.autoSnapRoad.roadName,
-                widthSource: "bma_road_width" as const,
+                widthSource: opts.autoSnapRoad.widthSource ?? ("bma_road_width" as const),
               },
             ]
           : prev.roadEdges.map((re) => ({
               ...re,
               edgeIndex: Math.min(n - 1, Math.max(0, re.edgeIndex)),
             }));
+        const nextZone = opts?.detectedZone?.zoneCode ?? prev.zoneCode;
         return {
           ...prev,
           id: opts?.autoSnapRoad ? `custom-${Date.now()}` : prev.id,
@@ -174,8 +193,9 @@ export function BangkokStudioApp() {
               ? `Custom Bangkok Plot (${opts.detectedZone.subzone})`
               : "Custom Drawn Plot"
             : prev.name,
-          zoneCode: opts?.detectedZone?.zoneCode ?? prev.zoneCode,
+          zoneCode: nextZone,
           subzone: opts?.detectedZone?.subzone ?? prev.subzone,
+          draft4Preview: nextZone === "พ.3" ? prev.draft4Preview : false,
           parcelMeta: opts?.autoSnapRoad ? undefined : prev.parcelMeta,
           polygonLngLat: newRing,
           roadEdges: nextRoads,
@@ -287,7 +307,9 @@ export function BangkokStudioApp() {
 
         <Tabs
           value={topTab}
-          onValueChange={(v) => setTopTab(v as TopTab)}
+          onValueChange={(v) => {
+            if (v === "studio" || v === "coverage") setTopTab(v);
+          }}
           className="shrink-0"
         >
           <TabsList className="h-8 lg:h-10">

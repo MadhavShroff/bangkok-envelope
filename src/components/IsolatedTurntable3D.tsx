@@ -66,7 +66,6 @@ export function IsolatedTurntable3D({
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const plinthMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
-  const bgColorRef = useRef<THREE.Color>(new THREE.Color(0xf0efe9));
 
   const [showEnvelope, setShowEnvelope] = useState(true);
   const [showSkyPlane, setShowSkyPlane] = useState(false);
@@ -74,6 +73,7 @@ export function IsolatedTurntable3D({
   const [autoRotate, setAutoRotate] = useState(true);
   const [sectionCutM, setSectionCutM] = useState<number>(999);
   const [stats, setStats] = useState({ drawCalls: 0, triangles: 0 });
+  const [webglError, setWebglError] = useState<string | null>(null);
 
   const maxH = Math.max(15, Math.ceil(activeConcept.topHeightM + 4));
 
@@ -88,7 +88,7 @@ export function IsolatedTurntable3D({
     if (!el) return;
 
     const scene = new THREE.Scene();
-    scene.background = bgColorRef.current;
+    scene.background = new THREE.Color(0xf0efe9);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
@@ -101,11 +101,17 @@ export function IsolatedTurntable3D({
     camera.position.set(115, -135, 92);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: "high-performance",
-      preserveDrawingBuffer: true,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: "high-performance",
+        preserveDrawingBuffer: true,
+      });
+    } catch {
+      setWebglError("Unable to initialize isolated 3D WebGL context. Return to City Map or close extra tabs.");
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.shadowMap.enabled = true;
@@ -200,6 +206,7 @@ export function IsolatedTurntable3D({
       }
       plinthGeo.dispose();
       plinthMat.dispose();
+      grid.dispose();
       renderer.dispose();
     };
   }, []);
@@ -240,7 +247,6 @@ export function IsolatedTurntable3D({
         showSkyPlane,
         showBuilding: true,
         showFoliage,
-        designIndex: activeConceptIndex,
         palette,
         hourOfDay,
         clipHeightM: sectionCutM >= maxH ? 999 : sectionCutM,
@@ -316,6 +322,20 @@ export function IsolatedTurntable3D({
       data-testid="isolated-turntable-3d"
     >
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {webglError && (
+        <div className="absolute inset-0 z-30 bg-[#F4F3EE]/95 flex items-center justify-center p-6">
+          <div className="border-2 border-[#0E0E0E] bg-[#FAF9F5] p-5 max-w-md w-full shadow-[5px_5px_0px_#0E0E0E] space-y-3">
+            <p className="font-mono text-xs font-bold uppercase text-[#D92B2B]">
+              WEBGL CONTEXT UNAVAILABLE
+            </p>
+            <p className="text-sm text-[#57554F]">{webglError}</p>
+            <Button size="sm" variant="accent" onClick={onExitTurntable}>
+              <MapIcon className="w-3.5 h-3.5" /> RETURN TO 3D CITY MAP
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Top Bar */}
       <div className="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">

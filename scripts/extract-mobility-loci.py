@@ -10,9 +10,13 @@ Mathematical invariants enforced in Anchored UTM 47N (EPSG:32647):
   - Minimum Euclidean separation >= 2.60m between every car lane point and every pedestrian point
   - ZERO car or pedestrian points inside any of the 3,488 BMA BUILDING_2569 footprints
 """
-import json, math, os, urllib.request
+import json
+import math
+import os
+import urllib.request
+from pathlib import Path
 
-DATA_DIR = "/home/madhavshroff/projects/bangkok-envelope/server-data"
+DATA_DIR = str(Path(__file__).resolve().parent.parent / "server-data")
 BBOX = (100.5285, 13.8032, 100.5370, 13.8112)
 ANCHOR_LON, ANCHOR_LAT = 100.5326, 13.8068
 
@@ -94,14 +98,17 @@ def offset_polyline(pts, offset_m):
     return out
 
 # 1. Load 3,488 BMA 2569 buildings & 158 BMA 2568 road curb polygons into spatial grids
-bldgs_fc = json.load(open(os.path.join(DATA_DIR, "bma-buildings-2569.geojson"), encoding="utf-8"))
-curbs_fc = json.load(open(os.path.join(DATA_DIR, "bma-road-curbs-2568.geojson"), encoding="utf-8"))
+with open(os.path.join(DATA_DIR, "bma-buildings-2569.geojson"), encoding="utf-8") as fp:
+    bldgs_fc = json.load(fp)
+with open(os.path.join(DATA_DIR, "bma-road-curbs-2568.geojson"), encoding="utf-8") as fp:
+    curbs_fc = json.load(fp)
 
 CELL = 40.0
 bldg_grid = {}
 for f in bldgs_fc["features"]:
     ring = [to_m(c[0], c[1]) for c in f["geometry"]["coordinates"][0]]
-    xs = [p[0] for p in ring]; ys = [p[1] for p in ring]
+    xs = [p[0] for p in ring]
+    ys = [p[1] for p in ring]
     bb = (min(xs) - 1.2, min(ys) - 1.2, max(xs) + 1.2, max(ys) + 1.2)
     rec = (ring, bb)
     for cx in range(int(math.floor(bb[0] / CELL)), int(math.floor(bb[2] / CELL)) + 1):
@@ -132,7 +139,8 @@ for f in curbs_fc["features"]:
         ring = [to_m(c[0], c[1]) for c in rr]
         if len(ring) < 4:
             continue
-        xs = [p[0] for p in ring]; ys = [p[1] for p in ring]
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
         bb = (min(xs), min(ys), max(xs), max(ys))
         rec = (ring, bb)
         for cx in range(int(math.floor(bb[0] / CELL)), int(math.floor(bb[2] / CELL)) + 1):
@@ -155,7 +163,8 @@ def inside_road_curb(pt):
 print("Fetching live OSM API v0.6 roads & pedestrian walkways for Tao Poon...")
 osm_url = f"https://api.openstreetmap.org/api/0.6/map.json?bbox={BBOX[0]},{BBOX[1]},{BBOX[2]},{BBOX[3]}"
 req = urllib.request.Request(osm_url, headers={"User-Agent": "bangkok-envelope-mobility/0.4"})
-osm = json.loads(urllib.request.urlopen(req, timeout=45).read().decode("utf-8"))
+with urllib.request.urlopen(req, timeout=45) as resp:
+    osm = json.loads(resp.read().decode("utf-8"))
 
 nodes = {}
 for el in osm.get("elements", []):
@@ -297,10 +306,23 @@ for pts, name, src in candidate_walkways:
     if len(run) >= 3 and poly_len(run) >= 14.0:
         clean_walkways.append((run, name, src))
 
-# Deduplicate nearby parallel sidewalk segments & cap clean count
+# Deduplicate nearby parallel sidewalk segments (preferring OSM footways & longer segments)
 final_walkways = []
 for pts, name, src in sorted(clean_walkways, key=lambda x: (0 if x[2].startswith("osm_") else 1, -poly_len(x[0]))):
-    final_walkways.append((pts, name, src))
+    mid = pts[len(pts) // 2]
+    start_pt = pts[0]
+    end_pt = pts[-1]
+    is_dup = False
+    for kept_pts, _, _ in final_walkways:
+        d_mid = min(math.hypot(mid[0] - q[0], mid[1] - q[1]) for q in kept_pts)
+        if d_mid < 3.5:
+            d_s = min(math.hypot(start_pt[0] - q[0], start_pt[1] - q[1]) for q in kept_pts)
+            d_e = min(math.hypot(end_pt[0] - q[0], end_pt[1] - q[1]) for q in kept_pts)
+            if d_s < 4.5 and d_e < 4.5:
+                is_dup = True
+                break
+    if not is_dup:
+        final_walkways.append((pts, name, src))
 
 # 4. Sample Boulevard Street Trees & Street Lamps along verified pedestrian sidewalks
 street_trees = []

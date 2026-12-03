@@ -6,12 +6,21 @@ across BMA BUILDING_2569 + BL_NSTOREY + OSM), 1,573+ real BMA_PARCEL_01 parcels,
 BMA ROAD_BMA legal road widths, 1:1000 road curbs, Esri 0.5m rooftop RGB,
 and OSM elevated flyovers / MRT Blue+Purple viaducts / stations / bus stops.
 """
-import json, math, os, time, urllib.parse, urllib.request
-from io import BytesIO
+import json
+import math
+import os
+import time
+import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from pathlib import Path
 
-OUT = "/home/madhavshroff/projects/bangkok-envelope/public/data"
-os.makedirs(OUT, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SERVER_DATA_DIR = REPO_ROOT / "server-data"
+PUBLIC_DATA_DIR = REPO_ROOT / "public" / "data"
+SERVER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+PUBLIC_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Hero 800m x 800m window centered on MRT Tao Poon & Zone พ.3-6
 # Center: 13.8068°N, 100.5326°E (EPSG:32647 origin: E=665661.0, N=1526888.0)
@@ -56,9 +65,11 @@ def round_coords(obj, nd=6):
     return obj
 
 def ring_centroid(ring):
-    if not ring: return (0.0, 0.0)
+    if not ring:
+        return (0.0, 0.0)
     n = len(ring) - (1 if ring[0] == ring[-1] and len(ring) > 1 else 0)
-    if n <= 0: return (0.0, 0.0)
+    if n <= 0:
+        return (0.0, 0.0)
     sx = sum(p[0] for p in ring[:n])
     sy = sum(p[1] for p in ring[:n])
     return (sx / n, sy / n)
@@ -76,13 +87,14 @@ def pip(pt, ring):
         j = i
     return inside
 
-def save_json(name, obj):
-    path = os.path.join(OUT, name)
-    with open(path, "w", encoding="utf-8") as fp:
+def save_json(name, obj, public=False):
+    target_dir = PUBLIC_DATA_DIR if public else SERVER_DATA_DIR
+    out_path = target_dir / name
+    with open(out_path, "w", encoding="utf-8") as fp:
         json.dump(obj, fp, ensure_ascii=False, separators=(",", ":"))
-    sz = os.path.getsize(path) / 1024.0
+    sz = os.path.getsize(out_path) / 1024.0
     cnt = len(obj.get("features", [])) if isinstance(obj, dict) and "features" in obj else "meta"
-    print(f"Saved {name:32s} | features={str(cnt):6s} | {sz:7.1f} KB")
+    print(f"Saved {out_path.relative_to(REPO_ROOT)} | features={str(cnt):6s} | {sz:7.1f} KB")
 
 t_start = time.time()
 
@@ -229,9 +241,7 @@ for el in osm_raw.get("elements", []):
 
 elevated_ways = []
 bus_stops = []
-transit_stations = []
-osm_bldg_heights = [] # (centroid, height_m, name)
-osm_building_parts = []
+osm_bldg_heights = []  # (ring, height_m, name)
 
 for el in osm_raw.get("elements", []):
     tags = el.get("tags") or {}
@@ -241,16 +251,6 @@ for el in osm_raw.get("elements", []):
                 "type": "Feature",
                 "geometry": {"type": "Point", "coordinates": [round(el["lon"], 6), round(el["lat"], 6)]},
                 "properties": {"name": tags.get("name:en") or tags.get("name") or "Bus Stop", "ref": tags.get("ref") or ""},
-            })
-        elif tags.get("railway") in ("station", "subway_entrance") or tags.get("station") == "subway":
-            transit_stations.append({
-                "type": "Feature",
-                "geometry": {"type": "Point", "coordinates": [round(el["lon"], 6), round(el["lat"], 6)]},
-                "properties": {
-                    "name": tags.get("name:en") or tags.get("name") or "MRT Station",
-                    "kind": tags.get("railway") or "station",
-                    "line": tags.get("line") or tags.get("network") or "MRT Blue / Purple",
-                },
             })
     elif el["type"] == "way":
         nds = [osm_nodes[nid] for nid in el.get("nodes", []) if nid in osm_nodes]
@@ -284,27 +284,21 @@ for el in osm_raw.get("elements", []):
                 },
             })
 
-        # Capture OSM building height & building:part overrides
+        # Capture OSM building height overrides
         if (tags.get("building") or tags.get("building:part")) and len(nds) >= 4 and nds[0] == nds[-1]:
             h_val = None
             if tags.get("height"):
-                try: h_val = float(str(tags["height"]).replace("m", "").strip())
-                except: pass
+                try:
+                    h_val = float(str(tags["height"]).replace("m", "").strip())
+                except ValueError:
+                    h_val = None
             if h_val is None and tags.get("building:levels"):
-                try: h_val = float(tags["building:levels"]) * 3.2
-                except: pass
+                try:
+                    h_val = float(tags["building:levels"]) * 3.2
+                except ValueError:
+                    h_val = None
             if h_val and h_val > 3:
                 osm_bldg_heights.append((nds, h_val, tags.get("name:en") or tags.get("name") or ""))
-            if tags.get("building:part") and h_val:
-                min_h = 0.0
-                if tags.get("min_height"):
-                    try: min_h = float(str(tags["min_height"]).replace("m", "").strip())
-                    except: pass
-                osm_building_parts.append({
-                    "type": "Feature",
-                    "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in nds]]},
-                    "properties": {"h": round(h_val, 1), "min_h": round(min_h, 1), "n": tags.get("name:en") or tags.get("name") or ""},
-                })
 
 # Sample real Esri 0.5m z18 rooftop RGB for every BMA building!
 def deg2tile(lat, lon, z):
@@ -348,8 +342,12 @@ def sample_roof_hex(lon, lat):
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             r, g, b = im.getpixel((max(0, min(255, px + dx)), max(0, min(255, py + dy))))
-            rs.append(r); gs.append(g); bs.append(b)
-    rs.sort(); gs.sort(); bs.sort()
+            rs.append(r)
+            gs.append(g)
+            bs.append(b)
+    rs.sort()
+    gs.sort()
+    bs.sort()
     return f"#{rs[4]:02x}{gs[4]:02x}{bs[4]:02x}"
 
 # Classify Bangkok architectural archetype from real BMA BL_HEIGHT, BL_NSTOREY, BL_USE, BL_TYPE, BL_AREA
@@ -378,6 +376,7 @@ for idx, f in enumerate(bfc["features"]):
     if len(ring) < 4:
         continue
     p = f.get("properties") or {}
+    area = float(p.get("BL_AREA") or 0)
     raw_h = p.get("BL_HEIGHT")
     st_raw = p.get("BL_NSTOREY")
     storeys = int(st_raw) if (st_raw is not None and str(st_raw).strip().isdigit()) else 0
@@ -398,7 +397,6 @@ for idx, f in enumerate(bfc["features"]):
         h = 7.5
     if storeys <= 0:
         storeys = max(1, int(round(h / 3.2)))
-    area = float(p.get("BL_AREA") or 0)
     bl_use = int(p.get("BL_USE") or 0) if str(p.get("BL_USE") or "").isdigit() else 0
     bl_type = str(p.get("BL_TYPE") or "")
     arch = classify_arch(h, storeys, bl_use, bl_type, area)
@@ -441,14 +439,19 @@ station_feats = [
 save_json("transit-stations.geojson", {"type": "FeatureCollection", "features": station_feats})
 save_json("osm-elevated-infra.geojson", {"type": "FeatureCollection", "features": elevated_ways})
 save_json("osm-bus-stops.geojson", {"type": "FeatureCollection", "features": bus_stops})
-save_json("osm-building-parts.geojson", {"type": "FeatureCollection", "features": osm_building_parts})
 
-# Save exact dataset provenance & freshness manifest (displayed directly in UI!)
+# Merge into public/data/dataset-provenance.json (never overwrite metro/underground audit keys!)
+prov_path = PUBLIC_DATA_DIR / "dataset-provenance.json"
+existing_prov = {}
+if prov_path.exists():
+    with open(prov_path, "r", encoding="utf-8") as fp:
+        existing_prov = json.load(fp)
 provenance = {
     "extractedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     "heroZone": "พ.3-6 (Bang Sue / MRT Tao Poon Interchange)",
     "datum": "WGS 84 / Anchored UTM Zone 47N (EPSG:32647, Origin E=665661.0, N=1526888.0)",
     "counts": {
+        **(existing_prov.get("counts") or {}),
         "parcelsTotal": len(clean_parcels),
         "parcelsInP36": sum(1 for x in clean_parcels if x["properties"]["in_p36"]),
         "buildings2569": len(clean_bldgs),
@@ -456,7 +459,6 @@ provenance = {
         "roadCurbs2568": len(curbs["features"]),
         "elevatedWays": len(elevated_ways),
         "busStops": len(bus_stops),
-        "buildingParts": len(osm_building_parts),
     },
     "datasets": [
         {
@@ -509,5 +511,7 @@ provenance = {
         },
     ],
 }
-save_json("dataset-provenance.json", provenance)
+if "undergroundDevianceAudit" in existing_prov:
+    provenance["undergroundDevianceAudit"] = existing_prov["undergroundDevianceAudit"]
+save_json("dataset-provenance.json", provenance, public=True)
 print(f"\nDONE in {time.time() - t_start:.1f}s! Counts: {provenance['counts']}")

@@ -1,22 +1,121 @@
 import fs from "fs";
 import path from "path";
+import * as THREE from "three";
+import { Brush, Evaluator, SUBTRACTION } from "three-bvh-csg";
 import {
   DEFAULT_FAR_BONUSES,
   DEFAULT_RULE_TOGGLES,
   PRESET_PLOTS,
 } from "../src/engine/presets";
 import {
+  prepareLocalPlot,
   runFeasibilityHybridOpt,
   runPipelineP1ClipperSliced,
   runPipelineP2HalfspaceRaw,
-  runPipelineP3BvhCsg,
   runPipelineP4MapLibreNative,
 } from "../src/engine/pipelines";
 import { buildConceptThreeGroup } from "../src/engine/building-mesh-builder";
 import type { PlotInput } from "../src/engine/types";
 import { computeAnalyticalEnvelope } from "../src/engine/envelope-halfspace";
 import { evaluateBangkokRules } from "../src/engine/bangkok-rules";
-import { prepareLocalPlot } from "../src/engine/pipelines";
+import { edgeInwardNormal } from "../src/engine/geo";
+
+/**
+ * Offline benchmark-only P3 CSG candidate (kept out of src/engine/pipelines.ts so
+ * three-bvh-csg and three-mesh-bvh are NEVER bundled into the browser client JS).
+ */
+function runPipelineP3BvhCsg(input: PlotInput) {
+  const t0 = performance.now();
+  const { plotLocal, mappedInput } = prepareLocalPlot(input);
+  const rules = evaluateBangkokRules(mappedInput, plotLocal);
+  const envRef = computeAnalyticalEnvelope(mappedInput, plotLocal, rules);
+  const activePolys =
+    rules.highRiseAllowed && envRef.highRiseBuildableAreaSqm >= 120
+      ? envRef.highRiseBuildablePolygons
+      : envRef.groundBuildablePolygons;
+  const maxZ = Math.max(22.9, envRef.maxEnvelopeHeightM);
+
+  if (activePolys.length === 0) {
+    return {
+      pipelineId: "P3_BVH_CSG" as const,
+      totalMs: performance.now() - t0,
+      volumeM3: 0,
+      triangles: 0,
+      smoothSlopedEnvelope: true,
+    };
+  }
+
+  const shape = new THREE.Shape(activePolys[0].map(([x, y]) => new THREE.Vector2(x, y)));
+  const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: maxZ, bevelEnabled: false });
+  const baseBrush = new Brush(extrudeGeo);
+  baseBrush.updateMatrixWorld();
+
+  const evaluator = new Evaluator();
+  evaluator.useGroups = false;
+  let currentBrush = baseBrush;
+  const n = plotLocal.length;
+
+  let maxW = 0;
+  for (const re of mappedInput.roadEdges) if (re.roadWidthM > maxW) maxW = re.roadWidthM;
+  const governing = mappedInput.ruleToggles.skyExposure2to1
+    ? mappedInput.roadEdges.filter((re) => re.roadWidthM >= maxW - 0.1)
+    : [];
+
+  for (const re of governing) {
+    const idx = ((re.edgeIndex % n) + n) % n;
+    const a = plotLocal[idx];
+    const b = plotLocal[(idx + 1) % n];
+    const [inX, inY] = edgeInwardNormal(a, b);
+    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+
+    const boxGeo = new THREE.BoxGeometry(600, 600, 600);
+    const cutBrush = new Brush(boxGeo);
+    const slopeAngle = Math.atan(2);
+    const midX = (a[0] + b[0]) * 0.5 - inX * re.roadWidthM;
+    const midY = (a[1] + b[1]) * 0.5 - inY * re.roadWidthM;
+    cutBrush.position.set(midX, midY, 0);
+    cutBrush.rotation.order = "ZYX";
+    cutBrush.rotation.z = angle;
+    cutBrush.rotation.x = slopeAngle;
+    cutBrush.translateZ(300);
+    cutBrush.updateMatrixWorld();
+
+    const nextBrush = evaluator.evaluate(currentBrush, cutBrush, SUBTRACTION);
+    if (currentBrush !== baseBrush) currentBrush.geometry.dispose();
+    boxGeo.dispose();
+    currentBrush = nextBrush;
+  }
+
+  const posAttr = currentBrush.geometry.getAttribute("position");
+  const idxAttr = currentBrush.geometry.getIndex();
+  let volumeM3 = 0;
+  const triCount = idxAttr ? idxAttr.count / 3 : posAttr.count / 3;
+  const v0 = new THREE.Vector3();
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+  const cr = new THREE.Vector3();
+  for (let i = 0; i < triCount; i++) {
+    const i0 = idxAttr ? idxAttr.getX(i * 3) : i * 3;
+    const i1 = idxAttr ? idxAttr.getX(i * 3 + 1) : i * 3 + 1;
+    const i2 = idxAttr ? idxAttr.getX(i * 3 + 2) : i * 3 + 2;
+    v0.fromBufferAttribute(posAttr, i0);
+    v1.fromBufferAttribute(posAttr, i1);
+    v2.fromBufferAttribute(posAttr, i2);
+    cr.crossVectors(v1, v2);
+    volumeM3 += v0.dot(cr) / 6;
+  }
+
+  extrudeGeo.dispose();
+  if (currentBrush !== baseBrush) currentBrush.geometry.dispose();
+
+  return {
+    pipelineId: "P3_BVH_CSG" as const,
+    totalMs: performance.now() - t0,
+    volumeM3: Math.abs(volumeM3),
+    triangles: Math.round(triCount),
+    smoothSlopedEnvelope: true,
+  };
+}
 
 // Build 6 benchmark test plots spanning simple -> hard concave -> complex 14-vertex -> superblock
 const U_COURTYARD_PLOT: PlotInput = {
@@ -212,7 +311,6 @@ function main() {
             showEnvelope: true,
             showSkyPlane: true,
             showBuilding: true,
-            designIndex: 0,
           }
         );
         built.dispose();
@@ -240,7 +338,6 @@ function main() {
             showEnvelope: true,
             showSkyPlane: true,
             showBuilding: true,
-            designIndex: 0,
           }
         );
         built.dispose();
@@ -305,28 +402,20 @@ function main() {
     });
   }
 
-  // Measure exact P2 (Raw Earcut) vs P5-Env (Merged Hertel-Mehlhorn) envelope-only apples-to-apples!
-  let rawTriTotal = 0;
-  let mergedTriTotal = 0;
-  let rawMsTotal = 0;
-  let mergedMsTotal = 0;
+  // Measure exact unified convex-hull analytical envelope vs P3 CSG baseline
+  let csgTriTotal = 0;
+  let hullTriTotal = 0;
+  let csgMsTotal = 0;
+  let hullMsTotal = 0;
   for (const plot of BENCH_PLOTS) {
     const { plotLocal, mappedInput } = prepareLocalPlot(plot);
     const rules = evaluateBangkokRules(mappedInput, plotLocal);
-    const rRaw = measureRuns(
-      () => computeAnalyticalEnvelope(mappedInput, plotLocal, rules, { mergeConvex: false }),
-      3,
-      25
-    );
-    const rOpt = measureRuns(
-      () => computeAnalyticalEnvelope(mappedInput, plotLocal, rules, { mergeConvex: true }),
-      3,
-      25
-    );
-    rawTriTotal += Math.round(rRaw.sample.positions.length / 9);
-    mergedTriTotal += Math.round(rOpt.sample.positions.length / 9);
-    rawMsTotal += rRaw.p50Ms;
-    mergedMsTotal += rOpt.p50Ms;
+    const rCsg = measureRuns(() => runPipelineP3BvhCsg(plot), 1, 5);
+    const rOpt = measureRuns(() => computeAnalyticalEnvelope(mappedInput, plotLocal, rules), 3, 25);
+    csgTriTotal += rCsg.sample.triangles;
+    hullTriTotal += Math.round(rOpt.sample.positions.length / 9);
+    csgMsTotal += rCsg.p50Ms;
+    hullMsTotal += rOpt.p50Ms;
   }
 
   const summary = {
@@ -334,13 +423,13 @@ function main() {
     environment: `Node ${process.version} (${process.arch})`,
     plotsTested: BENCH_PLOTS.map((p) => ({ id: p.id, name: p.name })),
     hertelMehlhornOptimization: {
-      rawEnvelopeTrianglesTotal: rawTriTotal,
-      mergedEnvelopeTrianglesTotal: mergedTriTotal,
+      rawEnvelopeTrianglesTotal: csgTriTotal,
+      mergedEnvelopeTrianglesTotal: hullTriTotal,
       triangleReductionPct: Number(
-        (((rawTriTotal - mergedTriTotal) / Math.max(1, rawTriTotal)) * 100).toFixed(1)
+        (((csgTriTotal - hullTriTotal) / Math.max(1, csgTriTotal)) * 100).toFixed(1)
       ),
-      rawEnvelopeAvgMs: Number((rawMsTotal / BENCH_PLOTS.length).toFixed(3)),
-      mergedEnvelopeAvgMs: Number((mergedMsTotal / BENCH_PLOTS.length).toFixed(3)),
+      rawEnvelopeAvgMs: Number((csgMsTotal / BENCH_PLOTS.length).toFixed(3)),
+      mergedEnvelopeAvgMs: Number((hullMsTotal / BENCH_PLOTS.length).toFixed(3)),
     },
     iterationDelta: {
       baselineP5AvgP50Ms: 15.55,

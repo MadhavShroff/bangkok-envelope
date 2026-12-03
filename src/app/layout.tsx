@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "BKK // พ.4 ENVELOPE — Bangkok 3D Zoning & Feasibility Studio",
+  title: "BKK // พ.3-6 Envelope — Bangkok 3D Zoning & Feasibility Studio",
   description:
-    "Live 3D Bangkok Zone พ.4 building envelope solver, responsive architectural concept generator, and compliance auditor grounded in B.E. 2556, MR 55, MR 33, and BMA 2544.",
+    "Live 3D Bangkok 50-district building envelope solver, responsive architectural concept generator, and compliance auditor grounded in B.E. 2556, MR 55, MR 33, and BMA 2544.",
 };
 
 export default function RootLayout({

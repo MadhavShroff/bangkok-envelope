@@ -1,4 +1,3 @@
-import earcut from "earcut";
 import type {
   EnvelopeMeshData,
   HalfSpacePlane3D,
@@ -61,95 +60,6 @@ function samePoint3(a: Vec3, b: Vec3, tol = 1e-4): boolean {
     Math.abs(a[1] - b[1]) < tol &&
     Math.abs(a[2] - b[2]) < tol
   );
-}
-
-/**
- * Hertel-Mehlhorn greedy convex merging on earcut triangles.
- * Reduces 2D convex piece count by 2x-3x while guaranteeing every piece is strictly convex.
- */
-export function decomposeToConvex2D(
-  ringCCW: Vec2[],
-  mergeConvex = true
-): Vec2[][] {
-  if (ringCCW.length < 3) return [];
-  const flat: number[] = [];
-  for (const [x, y] of ringCCW) {
-    flat.push(x, y);
-  }
-  const indices = earcut(flat, undefined, 2);
-  if (indices.length < 3) return [];
-
-  const polys: number[][] = [];
-  for (let i = 0; i < indices.length; i += 3) {
-    const tri = [indices[i], indices[i + 1], indices[i + 2]];
-    // Ensure CCW
-    const a = ringCCW[tri[0]],
-      b = ringCCW[tri[1]],
-      c = ringCCW[tri[2]];
-    const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    if (Math.abs(cross) < 1e-6) continue;
-    polys.push(cross > 0 ? tri : [tri[0], tri[2], tri[1]]);
-  }
-
-  if (!mergeConvex || polys.length <= 1) {
-    return polys.map((idxs) => idxs.map((idx) => ringCCW[idx]));
-  }
-
-  const isConvexIdx = (poly: number[]): boolean => {
-    const m = poly.length;
-    for (let i = 0; i < m; i++) {
-      const p0 = ringCCW[poly[i]];
-      const p1 = ringCCW[poly[(i + 1) % m]];
-      const p2 = ringCCW[poly[(i + 2) % m]];
-      const cr =
-        (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
-      if (cr < -1e-6) return false;
-    }
-    return true;
-  };
-
-  let merged = true;
-  while (merged) {
-    merged = false;
-    outer: for (let i = 0; i < polys.length; i++) {
-      const pi = polys[i];
-      for (let j = i + 1; j < polys.length; j++) {
-        const pj = polys[j];
-        // Find shared directed edge (u -> v in pi and v -> u in pj)
-        for (let ei = 0; ei < pi.length; ei++) {
-          const u = pi[ei];
-          const v = pi[(ei + 1) % pi.length];
-          for (let ej = 0; ej < pj.length; ej++) {
-            if (pj[ej] === v && pj[(ej + 1) % pj.length] === u) {
-              // Merge pi and pj across edge (u, v)
-              const combined: number[] = [];
-              for (let k = 1; k <= pi.length; k++) {
-                combined.push(pi[(ei + k) % pi.length]);
-              }
-              // combined currently ends with u, starts with v; splice pj excluding v and u
-              // Actually walk pi from (ei+1) around to ei, then pj from (ej+2) around to (ej-1)
-              const ring: number[] = [];
-              for (let k = 0; k < pi.length; k++) {
-                ring.push(pi[(ei + 1 + k) % pi.length]);
-              }
-              // ring[0] = v, ring[last] = u
-              for (let k = 2; k < pj.length; k++) {
-                ring.push(pj[(ej + k) % pj.length]);
-              }
-              if (isConvexIdx(ring)) {
-                polys[i] = ring;
-                polys.splice(j, 1);
-                merged = true;
-                break outer;
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  return polys.map((idxs) => idxs.map((idx) => ringCCW[idx]));
 }
 
 /**
@@ -332,7 +242,6 @@ function clipConvexPolyhedronByPlane(
 export function buildBangkokSkyPlanes(
   input: PlotInput,
   plotLocalCCW: Vec2[],
-  rules: RuleEvaluation,
   maxZ: number
 ): HalfSpacePlane3D[] {
   const planes: HalfSpacePlane3D[] = [
@@ -459,10 +368,8 @@ function buildSkyPlaneVisualQuads(
 export function computeAnalyticalEnvelope(
   input: PlotInput,
   plotLocalCCW: Vec2[],
-  rules: RuleEvaluation,
-  options: { mergeConvex?: boolean } = {}
+  rules: RuleEvaluation
 ): EnvelopeMeshData {
-  void options.mergeConvex;
   const n = plotLocalCCW.length;
 
   // Build per-edge ground setbacks for low/mid-rise (<23m)
@@ -512,7 +419,7 @@ export function computeAnalyticalEnvelope(
     ? rules.maxHeightByLawM
     : Math.min(rules.maxHeightByLawM, 22.9);
 
-  const planes = buildBangkokSkyPlanes(input, plotLocalCCW, rules, envelopeZMax);
+  const planes = buildBangkokSkyPlanes(input, plotLocalCCW, envelopeZMax);
 
   // Merge all setback-valid footprint vertices into STRICTLY ONE convex CCW outer boundary
   // so there are ZERO internal diagonal partition lines and ZERO overlapping sub-prisms.

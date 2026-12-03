@@ -25,7 +25,19 @@ import path from "path";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
-const { chromium } = require("playwright");
+function loadPlaywright() {
+  try {
+    return require("playwright");
+  } catch {
+    const customPath = process.env.PLAYWRIGHT_MODULE_PATH;
+    if (customPath) return require(customPath);
+    // Portable fallback for monorepo/sibling node_modules on dev hosts
+    const sibling = path.resolve(process.cwd(), "..", "..", "tangram-workspace", "node_modules", "playwright");
+    if (fs.existsSync(sibling)) return require(sibling);
+    throw new Error("Playwright not found. Install playwright or set PLAYWRIGHT_MODULE_PATH.");
+  }
+}
+const { chromium } = loadPlaywright();
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3456";
 const SHOTS_DIR = path.join(process.cwd(), "public/review-shots");
@@ -91,11 +103,17 @@ async function run() {
     const rDem = await fetch(`${BASE_URL}/api/terrain-tile?z=10&x=798&y=473`);
     assert.strictEqual(rDem.status, 403, `Expected 403 for naked /api/terrain-tile, got ${rDem.status}`);
 
+    const rKarta = await fetch(`${BASE_URL}/api/kartaview?lat=13.8068&lng=100.5326`);
+    assert.strictEqual(rKarta.status, 403, `Expected 403 for naked /api/kartaview, got ${rKarta.status}`);
+
     const rHome = await fetch(`${BASE_URL}/`);
     assert.strictEqual(rHome.status, 200);
     assert.strictEqual(rHome.headers.get("x-frame-options"), "DENY");
     assert.strictEqual(rHome.headers.get("x-content-type-options"), "nosniff");
-    assert.ok((rHome.headers.get("content-security-policy") || "").includes("frame-ancestors 'none'"));
+    const csp = rHome.headers.get("content-security-policy") || "";
+    assert.ok(csp.includes("frame-ancestors 'none'"));
+    assert.ok(csp.includes("object-src 'none'"));
+    assert.ok(csp.includes("base-uri 'self'"));
     pass("1. Security & Data-Protection Gate", "404 raw GIS · 403 unsigned APIs · DENY/CSP headers");
   }
 

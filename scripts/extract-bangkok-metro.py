@@ -23,9 +23,11 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 
-DATA_DIR = "/home/madhavshroff/projects/bangkok-envelope/server-data"
-PROV_PATH = "/home/madhavshroff/projects/bangkok-envelope/public/data/dataset-provenance.json"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = str(REPO_ROOT / "server-data")
+PROV_PATH = str(REPO_ROOT / "public" / "data" / "dataset-provenance.json")
 UA = {"User-Agent": "bangkok-envelope-metro/0.5"}
 
 

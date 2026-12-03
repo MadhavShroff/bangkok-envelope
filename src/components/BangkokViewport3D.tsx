@@ -14,6 +14,7 @@ import type {
   MaterialPalette,
   ParcelMeta,
   PlotInput,
+  Vec2,
   ZoneCode,
 } from "@/engine/types";
 import {
@@ -85,25 +86,28 @@ interface BangkokViewport3DProps {
     polygonLngLat: LngLat[];
     parcelMeta: ParcelMeta;
     inP36: boolean;
-    autoSnapRoad: { edgeIndex: number; roadWidthM: number; roadName: string };
+    autoSnapRoad: {
+      edgeIndex: number;
+      roadWidthM: number;
+      roadName: string;
+      widthSource?: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual";
+    };
     transitDistanceM: number;
   }) => void;
   onUpdatePolygon: (
     newRing: LngLat[],
     opts?: {
       isDragging?: boolean;
-      autoSnapRoad?: { edgeIndex: number; roadWidthM: number; roadName: string };
+      autoSnapRoad?: {
+        edgeIndex: number;
+        roadWidthM: number;
+        roadName: string;
+        widthSource?: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual";
+      };
       transitDistanceM?: number;
       detectedZone?: { zoneCode: ZoneCode; subzone: string };
     }
   ) => void;
-  onStatsUpdate?: (stats: {
-    drawCalls: number;
-    triangles: number;
-    fps: number;
-    focusRingCount?: number;
-    focusCompileMs?: number;
-  }) => void;
 }
 
 const OPENFREEMAP_POSITRON = "https://tiles.openfreemap.org/styles/positron";
@@ -134,7 +138,10 @@ function buildSiteModelMatrix(origin: LngLat): THREE.Matrix4 {
     .multiply(new THREE.Matrix4().makeRotationZ(-convRad));
 }
 
-function computeNearestTransitM(ring: LngLat[]): number {
+function computeNearestTransitM(
+  ring: LngLat[],
+  extraStations?: Array<{ lng: number; lat: number }>
+): number {
   let cLng = 0,
     cLat = 0;
   for (const [x, y] of ring) {
@@ -145,7 +152,8 @@ function computeNearestTransitM(ring: LngLat[]): number {
   cLat /= Math.max(1, ring.length);
   const [cx, cy] = lngLatToAnchoredUtm([cLng, cLat]);
   let best = Infinity;
-  for (const st of TAO_POON_TRANSIT_STATIONS) {
+  const all = extraStations && extraStations.length > 0 ? extraStations : TAO_POON_TRANSIT_STATIONS;
+  for (const st of all) {
     const [sx, sy] = lngLatToAnchoredUtm([st.lng, st.lat]);
     const d = Math.hypot(sx - cx, sy - cy);
     if (d < best) best = d;
@@ -153,12 +161,25 @@ function computeNearestTransitM(ring: LngLat[]): number {
   return Math.round(best);
 }
 
+const VALID_WIDTH_SOURCES = new Set([
+  "bma_road_width",
+  "bma_surface_est",
+  "bma_lanes_est",
+  "bma_class_default",
+  "manual",
+]);
+
 function snapBestRoadEdge(
   ring: LngLat[],
   roads: BmaRoadFeature[]
-): { edgeIndex: number; roadWidthM: number; roadName: string } {
+): {
+  edgeIndex: number;
+  roadWidthM: number;
+  roadName: string;
+  widthSource: "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual";
+} {
   if (roads.length === 0 || ring.length < 3) {
-    return { edgeIndex: 0, roadWidthM: 12, roadName: "BMA Public Road" };
+    return { edgeIndex: 0, roadWidthM: 12, roadName: "BMA Public Road", widthSource: "bma_road_width" };
   }
   let bestDist = Infinity;
   let bestEdge = 0;
@@ -191,10 +212,15 @@ function snapBestRoadEdge(
 
   const rawW = bestRoad.properties.effective_width || 12;
   const clampedW = Math.min(40, Math.max(4, rawW));
+  const rawSrc = String(bestRoad.properties.width_source ?? "bma_road_width");
+  const widthSource = VALID_WIDTH_SOURCES.has(rawSrc)
+    ? (rawSrc as "bma_road_width" | "bma_surface_est" | "bma_lanes_est" | "bma_class_default" | "manual")
+    : "bma_road_width";
   return {
     edgeIndex: bestEdge,
     roadWidthM: Number(clampedW.toFixed(1)),
     roadName: bestRoad.properties.name || "BMA Public Road",
+    widthSource,
   };
 }
 
@@ -214,7 +240,6 @@ export function BangkokViewport3D({
   onSelectMetroDistrict,
   onSelectOfficialParcel,
   onUpdatePolygon,
-  onStatsUpdate,
 }: BangkokViewport3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -230,6 +255,7 @@ export function BangkokViewport3D({
     infraGroup: THREE.Group;
     undergroundGroup: THREE.Group;
     livingGroup: THREE.Group;
+    siteTreesGroup: THREE.Group;
     sunLights: THREE.DirectionalLight[];
     hemiLights: THREE.HemisphereLight[];
     conceptBuilt: BuiltConceptScene | null;
@@ -248,6 +274,7 @@ export function BangkokViewport3D({
     infraGroup: new THREE.Group(),
     undergroundGroup: new THREE.Group(),
     livingGroup: new THREE.Group(),
+    siteTreesGroup: new THREE.Group(),
     sunLights: [],
     hemiLights: [],
     conceptBuilt: null,
@@ -266,11 +293,15 @@ export function BangkokViewport3D({
   const bmaBldgIdSetRef = useRef<Set<number>>(new Set());
   const streamedGridCellsRef = useRef<Set<string>>(new Set());
   const metroZoningFeaturesRef = useRef<GeoJSON.Feature[]>([]);
+  const transitHubsRef = useRef<Array<{ lng: number; lat: number }>>(TAO_POON_TRANSIT_STATIONS);
+  const residentRingsRef = useRef<Vec2[][]>([]);
   const prevResidentIdsRef = useRef<Set<number>>(new Set());
   const prevMapHiddenIdsRef = useRef<Set<number>>(new Set());
   const hoveredParcelIdRef = useRef<number | null>(null);
   const drawPtsRef = useRef<LngLat[]>([]);
   const dragRafRef = useRef<number>(0);
+  const fadeRafRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
 
   const [interactionMode, setInteractionMode] = useState<MapInteractionMode>("select");
   const [showEnvelope, setShowEnvelope] = useState(true);
@@ -299,10 +330,10 @@ export function BangkokViewport3D({
   const [hiddenBuildingIds, setHiddenBuildingIds] = useState<Set<number>>(() => new Set());
   const [isTopDown, setIsTopDown] = useState(false);
   const [drawCount, setDrawCount] = useState(0);
-  const [renderLabel, setRenderLabel] = useState("ON-DEMAND");
   const [drawCallCount, setDrawCallCount] = useState(12);
   const [focusRingStats, setFocusRingStats] = useState({ count: 0, compileMs: 0, totalBldgs: 0, totalParcels: 0 });
   const [loadingStage, setLoadingStage] = useState<string>("INITIALIZING WEBGL2 & UTM 47N...");
+  const [viewportError, setViewportError] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   // Sync external isDrawing prop <-> interactionMode
@@ -370,8 +401,9 @@ export function BangkokViewport3D({
       overlapIds,
       { enterRadiusM: 280, exitRadiusM: 340, maxResident: 480 }
     );
+    residentRingsRef.current = resident.map((b) => b.ringUtm);
 
-    // Only recompile merged 0-200m geometry if the resident set actually changed!
+    // Only recompile merged 0-280m geometry if the resident set actually changed!
     let setChanged = residentIds.size !== prevResidentIdsRef.current.size;
     if (!setChanged) {
       for (const id of residentIds) {
@@ -384,6 +416,7 @@ export function BangkokViewport3D({
 
     if (setChanged || !st.contextBundle) {
       prevResidentIdsRef.current = residentIds;
+      cancelAnimationFrame(fadeRafRef.current);
       if (st.contextBundle) {
         st.contextBundle.dispose();
         st.contextBundle = null;
@@ -407,15 +440,23 @@ export function BangkokViewport3D({
         compileMs: bundle.compileMs,
       }));
 
-      // Smooth 180ms detailMix fade-in so focus-ring architectural detail never pops
+      // Smooth 180ms detailMix fade-in (tracked in fadeRafRef & cancelled on rebuild/unmount!)
       const tStart = performance.now();
       const fadeStep = () => {
+        if (!isMountedRef.current || threeStateRef.current.contextBundle !== bundle) return;
         const t = Math.min(1, (performance.now() - tStart) / 180);
         bundle.updateSun(hourRef.current, 0.15 + 0.85 * t);
         mapRef.current?.triggerRepaint();
-        if (t < 1) requestAnimationFrame(fadeStep);
+        if (t < 1) {
+          fadeRafRef.current = requestAnimationFrame(fadeStep);
+        }
       };
-      requestAnimationFrame(fadeStep);
+      fadeRafRef.current = requestAnimationFrame(fadeStep);
+    }
+
+    // Refresh site-local dynamic boulevard trees using resident CBD footprints (zero clipping / zero anchor shift!)
+    if (st.livingBundle) {
+      st.livingBundle.setPedestrianCenter(centerUtm, plotUtm, residentRingsRef.current);
     }
 
     // Offset contextGroup by -siteUtm so siteScene (anchored at originLngLat) aligns <0.5mm across ALL of Bangkok!
@@ -472,7 +513,6 @@ export function BangkokViewport3D({
         showSkyPlane,
         showBuilding,
         showFoliage,
-        designIndex: activeConceptIndex,
         palette,
         hourOfDay,
       }
@@ -487,28 +527,18 @@ export function BangkokViewport3D({
       built.stats.drawCalls +
       (st.contextBundle && !hideAllContextRef.current ? st.contextBundle.drawCalls : 0) +
       (st.infraBundle && showInfra ? st.infraBundle.drawCalls : 0) +
-      (st.undergroundBundle && showUndergroundRail ? st.undergroundBundle.drawCalls : 0);
-    const totalTris =
-      built.stats.triangles +
-      (st.contextBundle && !hideAllContextRef.current ? st.contextBundle.triangles : 0) +
-      (st.infraBundle && showInfra ? st.infraBundle.triangles : 0) +
-      (st.undergroundBundle && showUndergroundRail ? st.undergroundBundle.triangles : 0);
+      (st.undergroundBundle && showUndergroundRail ? st.undergroundBundle.drawCalls : 0) +
+      (st.livingBundle && showLife && !hideAllContextRef.current ? st.livingBundle.drawCalls : 0);
 
     setDrawCallCount(totalDraws);
-    onStatsUpdate?.({
-      drawCalls: totalDraws,
-      triangles: totalTris,
-      fps: 60,
-      focusRingCount: st.contextBundle?.buildingCount,
-      focusCompileMs: st.contextBundle?.compileMs,
-    });
-
     mapRef.current?.triggerRepaint();
   };
 
   // Initialize MapLibre GL JS v5 + Shared Unified Anchored UTM 47N WebGL2 Layer ONCE
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    isMountedRef.current = true;
+    let cancelled = false;
 
     const st = threeStateRef.current;
     st.scene = new THREE.Scene();
@@ -521,8 +551,9 @@ export function BangkokViewport3D({
     st.undergroundGroup = new THREE.Group();
     st.undergroundGroup.visible = false;
     st.livingGroup = new THREE.Group();
+    st.siteTreesGroup = new THREE.Group();
     st.scene.add(st.undergroundGroup, st.infraGroup, st.livingGroup);
-    st.siteScene.add(st.contextGroup, st.conceptGroup);
+    st.siteScene.add(st.contextGroup, st.siteTreesGroup, st.conceptGroup);
 
     const sunState = computeSunState(hourOfDay);
     st.sunLights = [];
@@ -539,33 +570,36 @@ export function BangkokViewport3D({
       st.hemiLights.push(hemi);
     }
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: OPENFREEMAP_POSITRON,
-      center: result.originLngLat,
-      zoom: 17.35,
-      pitch: 58,
-      bearing: -26,
-      canvasContextAttributes: { antialias: true },
-      attributionControl: { compact: true },
-    });
+    let map: MapLibreMap;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: OPENFREEMAP_POSITRON,
+        center: result.originLngLat,
+        zoom: 17.35,
+        pitch: 58,
+        bearing: -26,
+        canvasContextAttributes: { antialias: true },
+        attributionControl: { compact: true },
+      });
+    } catch {
+      setViewportError("WebGL2 could not initialize. Enable hardware acceleration or reload the page.");
+      return;
+    }
     mapRef.current = map;
 
-    let frames = 0;
-    let lastFpsTs = performance.now();
-    map.on("render", () => {
-      frames++;
-      const now = performance.now();
-      if (now - lastFpsTs >= 500) {
-        const measured = Math.min(120, Math.round((frames * 1000) / (now - lastFpsTs)));
-        setRenderLabel(measured >= 15 ? `${measured} FPS` : "ON-DEMAND");
-        frames = 0;
-        lastFpsTs = now;
+    map.on("error", (ev) => {
+      if (cancelled) return;
+      const msg = ev?.error?.message || "";
+      if (!map.loaded() && /webgl|style|failed to fetch/i.test(msg)) {
+        setViewportError("3D basemap failed to load. Check network access and retry.");
       }
     });
 
     map.on("load", async () => {
-      setLoadingStage("LOADING ALL-BANGKOK 3D SKYLINE, 607 ZONES, TRANSIT & TERRAIN...");
+      if (cancelled) return;
+      try {
+        setLoadingStage("LOADING ALL-BANGKOK 3D SKYLINE, 607 ZONES, TRANSIT & TERRAIN...");
 
       // Real 30m AWS Terrarium DEM Terrain & Hillshade (same-origin cached /api/terrain-tile)
       map.addSource("bangkok-dem", {
@@ -656,6 +690,43 @@ export function BangkokViewport3D({
         fetchProtectedSceneLayer("metroZoning"),
         fetchProtectedSceneLayer("metroTransit"),
       ]);
+
+      if (cancelled) return;
+      const loadedCount = [
+        z2556,
+        zDraft,
+        parcels,
+        bmaBldgs,
+        cbdBldgs,
+        bmaRoads,
+        roadCurbs,
+        mobility,
+        elevatedInfra,
+        undergroundInfra,
+        busStops,
+        transit,
+        metroZoning,
+        metroTransit,
+      ].filter(Boolean).length;
+      if (loadedCount === 0) {
+        setViewportError("Authoritative Bangkok GIS layers could not be loaded. Reload to retry.");
+      }
+
+      // Collect all metro transit station points for accurate 50-district Cl. 54 TOD proximity
+      const hubPts: Array<{ lng: number; lat: number }> = [...TAO_POON_TRANSIT_STATIONS];
+      for (const f of metroTransit?.features ?? []) {
+        if (f.geometry?.type === "Point") {
+          const [lng, lat] = f.geometry.coordinates;
+          if (Number.isFinite(lng) && Number.isFinite(lat)) hubPts.push({ lng, lat });
+        }
+      }
+      for (const f of transit?.features ?? []) {
+        if (f.geometry?.type === "Point") {
+          const [lng, lat] = f.geometry.coordinates;
+          if (Number.isFinite(lng) && Number.isFinite(lat)) hubPts.push({ lng, lat });
+        }
+      }
+      transitHubsRef.current = hubPts;
 
       setLoadingStage("COMPILING UNIFIED 3-TIER LOD CITY SKYLINE & UTM 47N GRID...");
 
@@ -1124,6 +1195,7 @@ export function BangkokViewport3D({
         ZONE_ANCHOR_LNGLAT
       );
       st.livingGroup.add(livingBundle.group);
+      st.siteTreesGroup.add(livingBundle.siteTreesGroup);
       st.livingBundle = livingBundle;
 
       if (transit) {
@@ -1246,17 +1318,19 @@ export function BangkokViewport3D({
       };
 
       const streamViewportBmaTile = async () => {
-        if (map.getZoom() < 14.0) return;
+        if (cancelled || map.getZoom() < 14.0) return;
         const c = map.getCenter();
         if (c.lng < 100.32 || c.lng > 100.96 || c.lat < 13.48 || c.lat > 13.97) return;
         const gx = Math.floor(c.lng / 0.005);
         const gy = Math.floor(c.lat / 0.005);
         const cellKey = `${gx},${gy}`;
         if (streamedGridCellsRef.current.has(cellKey)) return;
-        streamedGridCellsRef.current.add(cellKey);
 
         const tileFc = await fetchBangkokBuildingTile(gx, gy);
-        if (!tileFc || !tileFc.features?.length) return;
+        // Only cache cellKey on valid server response (transient failures stay retryable!)
+        if (cancelled || !tileFc) return;
+        streamedGridCellsRef.current.add(cellKey);
+        if (!tileFc.features?.length) return;
         const added = bldgIndexRef.current?.appendFeatures(tileFc) ?? 0;
         if (added > 0) {
           for (const f of tileFc.features) {
@@ -1285,6 +1359,11 @@ export function BangkokViewport3D({
       setMapReady(true);
       rebuildFocusRingContext.current();
       rebuildConceptScene.current();
+      } catch {
+        if (!cancelled) {
+          setViewportError("3D scene initialization failed. Reload the studio to retry.");
+        }
+      }
     });
 
     // Unified Click Handler: Draw Mode · Hide Building Mode · Select Official BMA Parcel Mode
@@ -1399,7 +1478,7 @@ export function BangkokViewport3D({
                   (plotRef.current.parcelMeta?.parcelNo ? [plotRef.current.parcelMeta.parcelNo] : []);
                 const nextNos = Array.from(new Set([...prevNos, clickedNo].filter(Boolean)));
                 const snapped = snapBestRoadEdge(merged, bmaRoadsRef.current);
-                const transitM = computeNearestTransitM(merged);
+                const transitM = computeNearestTransitM(merged, transitHubsRef.current);
                 setAssemblyNotice(`ASSEMBLED ${nextNos.length} CHANOTE PARCELS (#${nextNos.join(" + #")})`);
                 onSelectParcelRef.current({
                   polygonLngLat: merged,
@@ -1424,7 +1503,7 @@ export function BangkokViewport3D({
 
             setAssemblyNotice(null);
             const snapped = snapBestRoadEdge(cleaned, bmaRoadsRef.current);
-            const transitM = computeNearestTransitM(cleaned);
+            const transitM = computeNearestTransitM(cleaned, transitHubsRef.current);
             onSelectParcelRef.current({
               polygonLngLat: cleaned,
               parcelMeta: {
@@ -1532,9 +1611,12 @@ export function BangkokViewport3D({
     if (domContainer) ro.observe(domContainer);
 
     return () => {
+      cancelled = true;
+      isMountedRef.current = false;
       ro.disconnect();
       domContainer?.removeEventListener("mouseleave", clearHover);
       cancelAnimationFrame(dragRafRef.current);
+      cancelAnimationFrame(fadeRafRef.current);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       midMarkersRef.current.forEach((m) => m.remove());
@@ -1544,6 +1626,10 @@ export function BangkokViewport3D({
       if (st.infraBundle) st.infraBundle.dispose();
       if (st.undergroundBundle) st.undergroundBundle.dispose();
       if (st.livingBundle) st.livingBundle.dispose();
+      if (st.renderer) {
+        st.renderer.dispose();
+        st.renderer = null;
+      }
       map.remove();
       mapRef.current = null;
     };
@@ -1627,8 +1713,10 @@ export function BangkokViewport3D({
       map.setLayoutProperty("metro-zoning-line", "visibility", showMetroZoning ? "visible" : "none");
     }
 
-    // 5. Urban Life (Paused at LOD 0, active at LOD 1/2)
+    // 5. Urban Life (Paused at LOD 0, aerial/transit at LOD 1, full street life at LOD 2)
     st.livingGroup.visible = showLife && !hideAllContext && prof.livingAerialEnabled;
+    st.siteTreesGroup.visible = showLife && !hideAllContext && prof.livingAerialEnabled;
+    st.livingBundle?.setTrafficVisible(prof.livingTrafficEnabled);
     map.triggerRepaint();
   }, [
     mapReady,
@@ -1723,19 +1811,27 @@ export function BangkokViewport3D({
       try {
         if (layer.type === "background") {
           map.setPaintProperty(layer.id, "background-opacity", mapOpacity);
+        } else if (layer.id === "bma-parcels-fill") {
+          // Preserve MapLibre case hover-opacity expression while scaling cleanly with X-Ray opacity!
+          map.setPaintProperty(layer.id, "fill-opacity", [
+            "case",
+            ["boolean", ["feature-state", "hover"], false],
+            Number((0.36 * mapOpacity).toFixed(3)),
+            ["boolean", ["get", "in_p36"], false],
+            Number((0.08 * mapOpacity).toFixed(3)),
+            Number((0.03 * mapOpacity).toFixed(3)),
+          ]);
         } else if (layer.type === "fill") {
           const base =
-            layer.id === "bma-parcels-fill"
-              ? 0.08
-              : layer.id === "zoning-p3-fill"
-                ? 0.055
-                : layer.id === "bangkok-tropical-parks"
-                  ? 0.48
-                  : layer.id === "bangkok-tropical-canopy"
-                    ? 0.42
-                    : layer.id === "bma-road-curbs-fill"
-                      ? 0.68
-                      : 0.9;
+            layer.id === "zoning-p3-fill"
+              ? 0.055
+              : layer.id === "bangkok-tropical-parks"
+                ? 0.48
+                : layer.id === "bangkok-tropical-canopy"
+                  ? 0.42
+                  : layer.id === "bma-road-curbs-fill"
+                    ? 0.68
+                    : 0.9;
           map.setPaintProperty(layer.id, "fill-opacity", base * mapOpacity);
         } else if (layer.type === "raster") {
           map.setPaintProperty(layer.id, "raster-opacity", 0.88 * mapOpacity);
@@ -1819,7 +1915,7 @@ export function BangkokViewport3D({
         const next = plotRef.current.polygonLngLat.filter((_, i) => i !== idx);
         onUpdatePolygonRef.current(next, {
           isDragging: false,
-          transitDistanceM: computeNearestTransitM(next),
+          transitDistanceM: computeNearestTransitM(next, transitHubsRef.current),
         });
       });
 
@@ -1838,12 +1934,16 @@ export function BangkokViewport3D({
       });
 
       marker.on("dragend", () => {
+        if (dragRafRef.current) {
+          cancelAnimationFrame(dragRafRef.current);
+          dragRafRef.current = 0;
+        }
         const ll = marker.getLngLat();
         const next = [...plotRef.current.polygonLngLat];
         next[idx] = [Number(ll.lng.toFixed(6)), Number(ll.lat.toFixed(6))];
         onUpdatePolygonRef.current(next, {
           isDragging: false,
-          transitDistanceM: computeNearestTransitM(next),
+          transitDistanceM: computeNearestTransitM(next, transitHubsRef.current),
         });
       });
 
@@ -1856,7 +1956,10 @@ export function BangkokViewport3D({
       for (let i = 0; i < n; i++) {
         const a = plot.polygonLngLat[i];
         const b = plot.polygonLngLat[(i + 1) % n];
-        const mid: LngLat = [Number(((a[0] + b[0]) * 0.5).toFixed(6)), Number(((a[1] + b[1]) * 0.5).toFixed(6))];
+        const initialMid: LngLat = [
+          Number(((a[0] + b[0]) * 0.5).toFixed(6)),
+          Number(((a[1] + b[1]) * 0.5).toFixed(6)),
+        ];
         const mel = document.createElement("div");
         mel.className = "bkk-mid-handle";
         mel.textContent = "+";
@@ -1864,13 +1967,20 @@ export function BangkokViewport3D({
         mel.addEventListener("click", (ev) => {
           ev.stopPropagation();
           const cur = [...plotRef.current.polygonLngLat];
-          cur.splice(i + 1, 0, mid);
+          if (cur.length < 3 || i >= cur.length) return;
+          const liveA = cur[i];
+          const liveB = cur[(i + 1) % cur.length];
+          const liveMid: LngLat = [
+            Number(((liveA[0] + liveB[0]) * 0.5).toFixed(6)),
+            Number(((liveA[1] + liveB[1]) * 0.5).toFixed(6)),
+          ];
+          cur.splice(i + 1, 0, liveMid);
           onUpdatePolygonRef.current(cur, {
             isDragging: false,
-            transitDistanceM: computeNearestTransitM(cur),
+            transitDistanceM: computeNearestTransitM(cur, transitHubsRef.current),
           });
         });
-        const mm = new maplibregl.Marker({ element: mel }).setLngLat(mid).addTo(map);
+        const mm = new maplibregl.Marker({ element: mel }).setLngLat(initialMid).addTo(map);
         midMarkersRef.current.push(mm);
       }
     }
@@ -1945,7 +2055,7 @@ export function BangkokViewport3D({
 
     if (pts.length >= 3) {
       const snapped = snapBestRoadEdge(pts, bmaRoadsRef.current);
-      const transitM = computeNearestTransitM(pts);
+      const transitM = computeNearestTransitM(pts, transitHubsRef.current);
       const cLng = pts.reduce((a, b) => a + b[0], 0) / pts.length;
       const cLat = pts.reduce((a, b) => a + b[1], 0) / pts.length;
       const detectedZone = detectMetroZoneAtLngLat([cLng, cLat]);
@@ -2053,8 +2163,30 @@ export function BangkokViewport3D({
         data-testid="bangkok-3d-canvas"
       />
 
-      {/* Brutalist Map Loading Animation Overlay */}
-      {!mapReady && (
+      {/* Brutalist Map Loading / Error Recovery Overlay */}
+      {viewportError ? (
+        <div
+          className="absolute inset-0 z-30 bg-[#F4F3EE]/95 flex flex-col items-center justify-center p-6"
+          data-testid="map-error-overlay"
+        >
+          <div className="border-2 border-[#0E0E0E] bg-[#FAF9F5] p-5 max-w-md w-full shadow-[6px_6px_0px_#0E0E0E] space-y-3">
+            <span className="font-mono text-xs font-bold tracking-widest uppercase text-[#D92B2B]">
+              VIEWPORT RECOVERY
+            </span>
+            <h2 className="text-lg font-bold tracking-tight uppercase">
+              3D MAP INITIALIZATION PAUSED
+            </h2>
+            <p className="font-mono text-xs text-[#57554F]">{viewportError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="border-2 border-[#0E0E0E] bg-[#D92B2B] text-white px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider hover:bg-[#0E0E0E] transition-colors cursor-pointer"
+            >
+              RELOAD 3D STUDIO
+            </button>
+          </div>
+        </div>
+      ) : !mapReady && (
         <div
           className="absolute inset-0 z-30 bg-[#F4F3EE] flex flex-col items-center justify-center p-6"
           data-testid="map-loading-overlay"

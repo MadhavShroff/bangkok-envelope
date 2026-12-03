@@ -144,35 +144,62 @@ export function LeftControlRail({
   const { rules } = result;
   const [streetPhotos, setStreetPhotos] = useState<KartaViewPhoto[]>([]);
   const [photosLoading, setPhotosLoading] = useState(false);
+  const [photosError, setPhotosError] = useState<string | null>(null);
   const [provenance, setProvenance] = useState<DatasetProvenance | null>(null);
+  const [provenanceError, setProvenanceError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/data/dataset-provenance.json")
-      .then((r) => r.json())
-      .then((d) => setProvenance(d))
-      .catch(() => null);
+    const controller = new AbortController();
+    fetch("/data/dataset-provenance.json", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((d) => {
+        if (!controller.signal.aborted) {
+          setProvenance(d as DatasetProvenance);
+          setProvenanceError(null);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setProvenanceError("Dataset timestamps temporarily unavailable.");
+        }
+      });
+    return () => controller.abort();
   }, []);
 
   // Fetch live zero-auth KartaView street photos around active plot centroid
+  const photoLngKey = result.originLngLat[0].toFixed(3);
+  const photoLatKey = result.originLngLat[1].toFixed(3);
   useEffect(() => {
-    let active = true;
-    const [lng, lat] = result.originLngLat;
+    const controller = new AbortController();
     setPhotosLoading(true);
-    fetch(`/api/kartaview?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (active) {
+    setPhotosError(null);
+    fetch(`/api/kartaview?lat=${photoLatKey}&lng=${photoLngKey}`, {
+      signal: controller.signal,
+      credentials: "same-origin",
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((d: { photos?: KartaViewPhoto[]; error?: string }) => {
+        if (!controller.signal.aborted) {
           setStreetPhotos(Array.isArray(d.photos) ? d.photos.slice(0, 4) : []);
+          if (d.error) setPhotosError(d.error);
           setPhotosLoading(false);
         }
       })
       .catch(() => {
-        if (active) setPhotosLoading(false);
+        if (!controller.signal.aborted) {
+          setStreetPhotos([]);
+          setPhotosError("Street imagery temporarily unavailable.");
+          setPhotosLoading(false);
+        }
       });
-    return () => {
-      active = false;
-    };
-  }, [plot.id, result.originLngLat[0].toFixed(3), result.originLngLat[1].toFixed(3)]);
+    return () => controller.abort();
+  }, [plot.id, photoLngKey, photoLatKey]);
 
   const activeRoadIndices = new Set(plot.roadEdges.map((r) => r.edgeIndex));
 
@@ -274,18 +301,21 @@ export function LeftControlRail({
           <span>{isDrawing ? "DRAWING ACTIVE — CLICK MAP" : "DRAW CUSTOM POLYGON ON MAP"}</span>
         </Button>
 
-        {/* Draft 4 (2026) Upzone Preview Toggle */}
+        {/* Draft 4 (2026) Upzone Preview Toggle (Tao Poon พ.3-6 -> พ.8-2) */}
         <div className="flex items-center justify-between gap-3 border-2 border-[#0E0E0E] p-3 bg-[#F4F3EE] min-w-0 max-w-full">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-bold uppercase break-words">
               DRAFT 4 (2026) UPZONE PREVIEW
             </p>
             <p className="font-mono text-[10px] text-[#57554F] break-words">
-              Switch พ.3-6 (FAR 7:1) → Draft พ.8-2 (FAR 10:1 · OSR 3.5%)
+              {plot.zoneCode === "พ.3"
+                ? "Switch พ.3-6 (FAR 7:1) → Draft พ.8-2 (FAR 10:1 · OSR 3.5%)"
+                : `Active site is ${rules.subzone} (${rules.zoneClause}); Draft 4 พ.8-2 preview applies to Tao Poon พ.3 plots`}
             </p>
           </div>
           <Switch
-            checked={Boolean(plot.draft4Preview)}
+            disabled={plot.zoneCode !== "พ.3"}
+            checked={Boolean(plot.draft4Preview) && plot.zoneCode === "พ.3"}
             onCheckedChange={onToggleDraft4}
             aria-label="Draft 4 Upzone Preview"
             className="shrink-0"
@@ -486,7 +516,7 @@ export function LeftControlRail({
             FRONTING ROAD EDGES (CLICK TO TOGGLE CORNER LOT)
           </p>
           <div className="flex flex-wrap gap-1.5 min-w-0">
-            {plot.polygonLngLat.slice(0, 12).map((_, idx) => {
+            {plot.polygonLngLat.map((_, idx) => {
               const isRoad = activeRoadIndices.has(idx);
               return (
                 <button
@@ -578,12 +608,12 @@ export function LeftControlRail({
             {
               key: "farCap",
               title: `FAR Cap (${rules.effectiveFar.toFixed(2)}:1)`,
-              sub: "B.E. 2556 Cl. 21 + Cl. 57 (+20% max)",
+              sub: `${rules.zoneClause} + Cl. 57 (+20% max)`,
             },
             {
               key: "osrCap",
               title: `OSR ${rules.osrPct}% + 50% Soil`,
-              sub: "B.E. 2556 Cl. 21 · Scales with FAR GFA",
+              sub: `${rules.zoneClause} · Scales with FAR GFA`,
             },
           ] as Array<{ key: keyof RuleToggles; title: string; sub: string }>
         ).map((item) => (
@@ -675,6 +705,34 @@ export function LeftControlRail({
             onValueChange={([v]) => onUpdateFarBonus({ publicParkingStalls: v })}
           />
         </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap justify-between gap-1 font-mono text-xs font-bold min-w-0">
+            <span className="min-w-0 break-words">CL. 55 RAINWATER RETENTION</span>
+            <span className="shrink-0">+{plot.farBonuses.rainwaterRetentionBonusPct}%</span>
+          </div>
+          <Slider
+            value={[plot.farBonuses.rainwaterRetentionBonusPct]}
+            min={0}
+            max={20}
+            step={1}
+            onValueChange={([v]) => onUpdateFarBonus({ rainwaterRetentionBonusPct: v })}
+          />
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap justify-between gap-1 font-mono text-xs font-bold min-w-0">
+            <span className="min-w-0 break-words">CL. 52 AFFORDABLE HOUSING</span>
+            <span className="shrink-0">+{plot.farBonuses.affordableHousingBonusPct}%</span>
+          </div>
+          <Slider
+            value={[plot.farBonuses.affordableHousingBonusPct]}
+            min={0}
+            max={20}
+            step={1}
+            onValueChange={([v]) => onUpdateFarBonus({ affordableHousingBonusPct: v })}
+          />
+        </div>
       </section>
 
       <Separator />
@@ -720,7 +778,7 @@ export function LeftControlRail({
           </div>
         ) : (
           <p className="font-mono text-xs text-[#57554F] break-words">
-            No KartaView captures in immediate 240m radius.
+            {photosError ?? "No KartaView captures in 500m search radius."}
           </p>
         )}
       </section>
@@ -765,7 +823,7 @@ export function LeftControlRail({
           </div>
         ) : (
           <p className="font-mono text-[11px] text-[#57554F] break-words">
-            Loading dataset provenance timestamps...
+            {provenanceError ?? "Loading dataset provenance timestamps..."}
           </p>
         )}
       </section>

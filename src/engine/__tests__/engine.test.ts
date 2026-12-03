@@ -8,7 +8,8 @@ import {
   PRESET_PLOTS,
 } from "../presets";
 import { runFeasibilityHybridOpt } from "../pipelines";
-import { computeFrontSetbackM, normalizeZoneCode } from "../bangkok-rules";
+import { computeFrontSetbackM, normalizeZoneCode, ZONE_STANDARDS } from "../bangkok-rules";
+import { refineLandmarkArch } from "../context-mesh-builder";
 import { LOD_PROFILES, resolveLodTierWithHysteresis } from "../lod-system";
 import * as THREE from "three";
 import {
@@ -630,7 +631,6 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
           showBuilding: true,
           showFoliage: false,
           showBasements: false,
-          designIndex: 0,
         });
         for (const child of built.group.children) {
           if (child instanceof THREE.Mesh) {
@@ -740,7 +740,6 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
         showBuilding: false,
         showFoliage: false,
         showBasements: false,
-        designIndex: 0,
       });
       const envMeshes = built.group.children.filter(
         (c): c is THREE.Mesh =>
@@ -754,5 +753,124 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
       expect(envMat.depthWrite).toBe(false);
       built.dispose();
     }
+  });
+
+  it("models all 28 official BMA B.E. 2556 zones with real clauses, caps, warnings, and gates Draft 4 strictly to พ.3", () => {
+    const all28 = [
+      "พ.1", "พ.2", "พ.3", "พ.4", "พ.5",
+      "ย.1", "ย.2", "ย.3", "ย.4", "ย.5", "ย.6", "ย.7", "ย.8", "ย.9", "ย.10",
+      "ก.1", "ก.2", "ก.3", "ก.4", "ก.5",
+      "ศ.1", "ศ.2",
+      "อ.1", "อ.2", "อ.3",
+      "ส.", "ทหาร", "ขาว",
+    ];
+    expect(Object.keys(ZONE_STANDARDS).length).toBe(28);
+    for (const z of all28) {
+      expect(normalizeZoneCode(`${z}-1`)).toBe(z);
+    }
+    // Prototype-key safety in normalizeZoneCode
+    expect(normalizeZoneCode("toString")).toBe("พ.3");
+    expect(normalizeZoneCode("constructor")).toBe("พ.3");
+
+    // Verify every zone code actually present in bangkok-zoning-2556-metro.geojson is directly mapped
+    const metroPath = path.resolve(process.cwd(), "server-data/bangkok-zoning-2556-metro.geojson");
+    const metroFc = JSON.parse(fs.readFileSync(metroPath, "utf-8")) as GeoJSON.FeatureCollection;
+    const datasetZones = new Set<string>();
+    for (const f of metroFc.features) {
+      const raw = String((f.properties as Record<string, unknown> | null)?.type ?? "");
+      if (raw) datasetZones.add(raw.split("-")[0].trim());
+    }
+    for (const dz of datasetZones) {
+      expect(Object.hasOwn(ZONE_STANDARDS, dz)).toBe(true);
+    }
+
+    // Specific legal parameters: ก.1 rural/ag, ศ.1 heritage 16m cap, พ.5 Cl. 22, ย.7 Cl. 14, อ.1 warning
+    const rural = runFeasibilityHybridOpt({ ...PRESET_PLOTS[0], zoneCode: "ก.1" });
+    expect(rural.rules.baseFar).toBe(0.5);
+    expect(rural.rules.osrPct).toBe(100);
+
+    const heritage = runFeasibilityHybridOpt({ ...PRESET_PLOTS[0], zoneCode: "ศ.1" });
+    expect(heritage.rules.maxHeightByLawM).toBeLessThanOrEqual(16);
+    expect(heritage.concepts[0].roofDeckHeightM).toBeLessThanOrEqual(16);
+
+    const silom = runFeasibilityHybridOpt({ ...PRESET_PLOTS[0], zoneCode: "พ.5", draft4Preview: true });
+    expect(silom.rules.baseFar).toBe(10.0);
+    expect(silom.rules.zoneClause).toBe("B.E. 2556 Cl. 22");
+    expect(silom.concepts[0].checklist.find((c) => c.id === "far")?.clause).toContain("Cl. 22");
+
+    // Draft 4 preview must NOT inflate FAR on non-พ.3 zones like ย.7 (Bang Na)
+    const bangna = runFeasibilityHybridOpt({ ...PRESET_PLOTS[0], zoneCode: "ย.7", draft4Preview: true });
+    expect(bangna.rules.baseFar).toBe(5.0);
+    expect(bangna.rules.zoneClause).toBe("B.E. 2556 Cl. 14");
+    expect(bangna.concepts[0].checklist.find((c) => c.id === "far")?.clause).toContain("Cl. 14");
+
+    const industrial = runFeasibilityHybridOpt({ ...PRESET_PLOTS[0], zoneCode: "อ.1" });
+    expect(industrial.rules.siteWarnings?.some((w) => w.toLowerCase().includes("industrial"))).toBe(true);
+  });
+
+  it("reports real physical parking totals without fabricating stalls and flags genuine parking shortfalls", () => {
+    // 1. Every preset concept reports exact physical stall sum (podium @ 28m²/stall + basement + surface)
+    for (const preset of PRESET_PLOTS) {
+      const res = runFeasibilityHybridOpt(preset);
+      for (const c of res.concepts) {
+        const podiumStalls = Math.floor(c.parkingGfaSqm / 28);
+        const surfaceCap = c.isHighRise ? 8 : 16;
+        const maxSurface = Math.min(Math.floor((c.openSpaceSqm * 0.18) / 25), surfaceCap);
+        expect(c.parkingProvided).toBeGreaterThanOrEqual(podiumStalls + c.basementStalls);
+        expect(c.parkingProvided).toBeLessThanOrEqual(podiumStalls + c.basementStalls + maxSurface);
+      }
+    }
+
+    // 2. Construct an uncapped high-density office tower (1 stall / 60m² GFA) where physical
+    //    podium cap + basement + surface stalls cannot physically cover required parking demand
+    const parkingStressPlot: PlotInput = {
+      ...PRESET_PLOTS[0],
+      id: "parking-shortfall-regression",
+      zoneCode: "พ.5",
+      buildingType: "office",
+      avgUnitSizeSqm: 62,
+      // 30m x 30m (~900m²) lot with FAR/sky/setbacks relaxed -> 55 floors push parking demand far past physical cap
+      polygonLngLat: [
+        [100.5326, 13.8068],
+        [100.5329, 13.8068],
+        [100.5329, 13.8071],
+        [100.5326, 13.8071],
+      ],
+      roadEdges: [{ edgeIndex: 0, roadWidthM: 20.0, roadName: "Wide Arterial" }],
+      ruleToggles: {
+        ...DEFAULT_RULE_TOGGLES,
+        frontSetback: false,
+        sideRearSetback: false,
+        skyExposure2to1: false,
+        highRisePerimeter6m: false,
+        farCap: false,
+        osrCap: false,
+      },
+    };
+    const stressed = runFeasibilityHybridOpt(parkingStressPlot);
+    const maxYield = stressed.concepts[0];
+    const physicalPodium = Math.floor(maxYield.parkingGfaSqm / 28);
+    expect(maxYield.parkingProvided).toBeLessThanOrEqual(
+      physicalPodium + maxYield.basementStalls + 16
+    );
+    expect(maxYield.parkingProvided).toBeLessThan(maxYield.parkingRequired);
+    expect(maxYield.checklist.find((c) => c.id === "parking")?.status).toBe("FAIL");
+    expect(maxYield.checklist.find((c) => c.id === "setbacks")?.status).toBe("FAIL");
+    expect(maxYield.compliant).toBe(false);
+  });
+
+  it("preserves glass_tower and transit_station archetypes in refineLandmarkArch for tall CBD towers", () => {
+    expect(refineLandmarkArch({ id: 999001, h: 155, arch: "glass_tower", n: "Sathorn Square" })).toBe(
+      "glass_tower"
+    );
+    expect(refineLandmarkArch({ id: 999002, h: 314, arch: "glass_tower", n: "MahaNakhon" })).toBe(
+      "glass_tower"
+    );
+    expect(refineLandmarkArch({ id: 999003, h: 22, arch: "transit_station", n: "MRT Tao Poon" })).toBe(
+      "transit_station"
+    );
+    expect(refineLandmarkArch({ id: 999004, h: 95, arch: "condo_highrise", n: "Generic Tower" })).toBe(
+      "condo_tower"
+    );
   });
 });
