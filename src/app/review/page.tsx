@@ -59,6 +59,18 @@ interface DatasetProvenance {
 
 const SHOTS = [
   {
+    file: "13-v05-bangkok-metro-lod0.png",
+    title: "00 // Full Metropolitan Bangkok 3D Skyline (LOD 0 — 50 Districts, 607 Zones, 446 Transit Lines & 30m DEM)",
+    caption:
+      "City-wide LOD 0 view covering mainland Bangkok from Silom/Sathorn/ICONSIAM and Asoke/Sukhumvit through Rama 9 and Tao Poon out to Bang Na, Nonthaburi & outskirts with 3D vector skyline, all 607 enacted B.E. 2556 zoning polygons, all 446 BTS/MRT corridors, and 30m AWS Terrarium DEM terrain.",
+  },
+  {
+    file: "14-v05-silom-cbd-lod2.png",
+    title: "00B // Mainland Silom / Chong Nonsi CBD (พ.5-6 · FAR 10:1 · LOD 2 Architectural Ubershader)",
+    caption:
+      "One-click teleport into downtown Silom CBD automatically switches statutory rules to enacted พ.5-6 (FAR 10:1, OSR 3.0%), re-anchors the UTM 47N Three.js scene to <0.5mm precision, and compiles real BMA BUILDING_2569 downtown towers into the LOD 2 architectural ubershader.",
+  },
+  {
     file: "01-v02-taopoon-p36-hero.png",
     title: "01 // Tao Poon พ.3-6 Hero — Unified Gestalt Control Dock + Real Chanote #38608",
     caption:
@@ -81,6 +93,24 @@ const SHOTS = [
     title: "04 // Responsive Mobile Layout (390×844) — Collapsed Dock & Bottom Tab Switcher",
     caption:
       "Dedicated mobile layout defaults the control dock collapsed (<4% canvas), dedicates >75% of screen height to the interactive 3D map with zero horizontal overflow, and switches cleanly between 3D MAP, PLOT & RULES, and CONCEPTS (4).",
+  },
+  {
+    file: "15-v05-plot3-clean-hull.png",
+    title: "04B // Plot #3 Tao Poon 8m Soi (#148053) — Single Convex Hull Envelope & Zero Internal Lines",
+    caption:
+      "Mathematically rigorous single convex-hull legal envelope (24 tris / 19 exterior ridge edges, 0 internal diagonal lines) capping building crown strictly inside the 22.9m low-rise limit.",
+  },
+  {
+    file: "16-v05-plot4-clean-hull.png",
+    title: "04C // Plot #4 Bang Sue Superblock (#1601) — Unified Non-Overlapping Hull & Zero Stacked Opacity",
+    caption:
+      "FrontSide translucent single convex-hull envelope eliminating all overlapping sub-prism walls and double-opacity dark-red artifacts, surrounded by 437 city-wide tropical trees and 12 MRT trains.",
+  },
+  {
+    file: "17-v05-mobile-data-dates-list.png",
+    title: "04D // Mobile DATA & DATES (390×844) — Editorial Lists for Tables 1 & 3, Table 2 Intact",
+    caption:
+      "Responsive mobile view converts Dataset Dates (Table 1) and Coverage Matrix (Table 3) into clean headerless stacked lists with zero horizontal overflow while preserving Table 2 as a table.",
   },
   {
     file: "02-v02-turntable-3d.png",
@@ -209,17 +239,17 @@ export default function MorningReviewPage() {
           <div className="w-4 h-8 bg-[#D92B2B] border-2 border-[#0E0E0E]" />
           <div>
             <h1 className="text-2xl md:text-3xl font-bold uppercase tracking-tight leading-none">
-              BKK // พ.3-6 ENVELOPE — REVIEW HUB (v0.4)
+              BKK // พ.3-6 ENVELOPE — METROPOLITAN REVIEW HUB (v0.5)
             </h1>
             <p className="font-mono text-xs font-bold uppercase text-[#57554F] mt-1">
-              TAO POON INTERCHANGE · EPSG:32647 UTM 47N · DEADLINE 2026-12-05 02:14 IST · NOT SUBMITTED
+              ALL 50 BANGKOK DISTRICTS · UNIFIED 3-TIER LOD · EPSG:32647 UTM 47N · NOT SUBMITTED
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
           <Badge variant="pass" className="text-xs py-1.5 px-3">
-            15/15 UNIT · 10/10 E2E UI · 0 CONSOLE ERRORS · UTM 47N VERIFIED
+            19/19 UNIT · 12/12 E2E UI · 0 CONSOLE ERRORS · 50-DISTRICT LOD
           </Badge>
           <Link
             href="/"
@@ -271,10 +301,10 @@ export default function MorningReviewPage() {
           <div className="border-b-2 border-[#0E0E0E] pb-3 flex items-end justify-between">
             <div>
               <p className="font-mono text-xs font-bold text-[#D92B2B] uppercase tracking-widest">
-                SECTION 01 // REAL CHROMIUM WEBGL2 CAPTURES (v0.2)
+                SECTION 01 // REAL CHROMIUM WEBGL2 CAPTURES (v0.5)
               </p>
               <h2 className="text-3xl md:text-4xl font-bold uppercase tracking-tight mt-1">
-                VERIFIED v0.2 STUDIO &amp; TURNTABLE OUTPUTS
+                VERIFIED v0.5 METROPOLITAN STUDIO &amp; UAT OUTPUTS
               </h2>
             </div>
             <Link href="/" className="font-mono text-sm font-bold underline hover:text-[#D92B2B]">

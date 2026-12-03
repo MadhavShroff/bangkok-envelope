@@ -9,16 +9,16 @@ import type {
 } from "./types";
 import { edgeLength, polygonArea, polygonPerimeter } from "./geo";
 
-// Bangkok Comprehensive Plan B.E. 2556 — Commercial Zones พ.3 (Cl. 20) & พ.4 (Cl. 21)
+// Bangkok Comprehensive Plan B.E. 2556 — Full City-Wide Zone Table (Commercial พ.1-พ.5 + Residential ย.3-ย.10)
 export const ZONE_STANDARDS: Record<
   ZoneCode,
   { baseFar: number; osrPct: number; clause: string; label: string; tdrEligible: boolean }
 > = {
-  "พ.3": {
-    baseFar: 7.0,
-    osrPct: 4.5,
-    clause: "B.E. 2556 Cl. 20",
-    label: "City Commercial Center (พ.3)",
+  "พ.5": {
+    baseFar: 10.0,
+    osrPct: 3.0,
+    clause: "B.E. 2556 Cl. 22",
+    label: "Core CBD Commercial (พ.5)",
     tdrEligible: true,
   },
   "พ.4": {
@@ -26,9 +26,97 @@ export const ZONE_STANDARDS: Record<
     osrPct: 4.0,
     clause: "B.E. 2556 Cl. 21",
     label: "Commercial Sub-Center (พ.4)",
+    tdrEligible: true,
+  },
+  "พ.3": {
+    baseFar: 7.0,
+    osrPct: 4.5,
+    clause: "B.E. 2556 Cl. 20",
+    label: "City Commercial Center (พ.3)",
+    tdrEligible: true,
+  },
+  "พ.2": {
+    baseFar: 6.0,
+    osrPct: 5.0,
+    clause: "B.E. 2556 Cl. 19",
+    label: "District Commercial (พ.2)",
+    tdrEligible: false,
+  },
+  "พ.1": {
+    baseFar: 5.0,
+    osrPct: 6.0,
+    clause: "B.E. 2556 Cl. 18",
+    label: "Community Commercial (พ.1)",
+    tdrEligible: false,
+  },
+  "ย.10": {
+    baseFar: 8.0,
+    osrPct: 4.0,
+    clause: "B.E. 2556 Cl. 17",
+    label: "High-Density Residential (ย.10)",
+    tdrEligible: false,
+  },
+  "ย.9": {
+    baseFar: 7.0,
+    osrPct: 4.5,
+    clause: "B.E. 2556 Cl. 16",
+    label: "High-Density Residential (ย.9)",
+    tdrEligible: false,
+  },
+  "ย.8": {
+    baseFar: 6.0,
+    osrPct: 5.0,
+    clause: "B.E. 2556 Cl. 15",
+    label: "High-Density Residential (ย.8)",
+    tdrEligible: false,
+  },
+  "ย.7": {
+    baseFar: 5.0,
+    osrPct: 6.0,
+    clause: "B.E. 2556 Cl. 14",
+    label: "Mid-High Residential (ย.7)",
+    tdrEligible: false,
+  },
+  "ย.6": {
+    baseFar: 4.5,
+    osrPct: 6.5,
+    clause: "B.E. 2556 Cl. 13",
+    label: "Medium-Density Residential (ย.6)",
+    tdrEligible: false,
+  },
+  "ย.5": {
+    baseFar: 4.0,
+    osrPct: 7.5,
+    clause: "B.E. 2556 Cl. 12",
+    label: "Medium-Density Residential (ย.5)",
+    tdrEligible: false,
+  },
+  "ย.4": {
+    baseFar: 3.0,
+    osrPct: 10.0,
+    clause: "B.E. 2556 Cl. 11",
+    label: "Low-Mid Residential (ย.4)",
+    tdrEligible: false,
+  },
+  "ย.3": {
+    baseFar: 2.5,
+    osrPct: 12.5,
+    clause: "B.E. 2556 Cl. 10",
+    label: "Low-Density Residential (ย.3)",
     tdrEligible: false,
   },
 };
+
+export function normalizeZoneCode(raw: string | undefined | null): ZoneCode {
+  if (!raw) return "พ.3";
+  const norm = raw
+    .trim()
+    .replace(/[๐-๙]/g, (d) => String("๐๑๒๓๔๕๖๗๘๙".indexOf(d)));
+  if (norm in ZONE_STANDARDS) return norm as ZoneCode;
+  const prefix = norm.split("-")[0];
+  if (prefix in ZONE_STANDARDS) return prefix as ZoneCode;
+  return "พ.3";
+}
 
 // Draft 4th Revision (July 2026) Sensitivity Preview for Bang Sue / Tao Poon (พ.8-2)
 export const DRAFT4_TAOPOON_PREVIEW = {

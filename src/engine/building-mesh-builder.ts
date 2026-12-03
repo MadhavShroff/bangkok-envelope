@@ -8,6 +8,7 @@ import type {
   Vec2,
 } from "./types";
 import { pointInPolygon, poleOfInaccessibility, signedDistToPolygon } from "./geo";
+import { convexHullCCW } from "./polygon-ops";
 
 const earcutCache = new WeakMap<Vec2[], number[]>();
 
@@ -504,10 +505,15 @@ export function buildConceptThreeGroup(
       ? envelope.highRiseBuildablePolygons
       : envelope.groundBuildablePolygons;
   const sbPts: number[] = [];
+  const sbAllVerts: Vec2[] = [];
   for (const ring of sbPolys) {
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
-      const b = ring[(i + 1) % ring.length];
+    for (const pt of ring) sbAllVerts.push(pt);
+  }
+  const sbHull = convexHullCCW(sbAllVerts);
+  if (sbHull.length >= 3) {
+    for (let i = 0; i < sbHull.length; i++) {
+      const a = sbHull[i];
+      const b = sbHull[(i + 1) % sbHull.length];
       sbPts.push(a[0], a[1], 0.3, b[0], b[1], 0.3);
     }
   }
@@ -637,15 +643,28 @@ export function buildConceptThreeGroup(
       }
     }
 
-    // Sculpted Rooftop Core + Parapet Crown strictly INSIDE every top wing (twin-wing safe!)
+    // Sculpted Rooftop Core + Parapet Crown strictly INSIDE every top wing AND below envelope ceiling!
     const topFloor = concept.floors[concept.floors.length - 1];
-    if (concept.roofDeckHeightM > 0 && topFloor && topFloor.polygons.length > 0) {
+    const envelopeCapZ =
+      envelope.maxEnvelopeHeightM > 0 ? envelope.maxEnvelopeHeightM : Infinity;
+    const crownTopZ = Math.min(
+      concept.roofDeckHeightM + 2.4,
+      concept.topHeightM,
+      envelopeCapZ
+    );
+    if (
+      concept.roofDeckHeightM > 0 &&
+      crownTopZ > concept.roofDeckHeightM + 0.1 &&
+      topFloor &&
+      topFloor.polygons.length > 0
+    ) {
       const cosA = Math.cos(concept.principalAngleRad);
       const sinA = Math.sin(concept.principalAngleRad);
       for (const wing of topFloor.polygons) {
         const pole = poleOfInaccessibility(wing, 0.35);
-        if (pole.radius < 2.2) continue;
-        const crownR = Math.min(4.2, Math.max(1.8, pole.radius * 0.42));
+        if (pole.radius < 2.0) continue;
+        // Inscribed corner radius: hypot(1, 0.72) * 0.65 = 0.801 < 1.0 -> strictly inside wing & 2:1 plane!
+        const crownR = Math.min(4.2, pole.radius * 0.65);
         const corners: Vec2[] = [
           [-crownR, -crownR * 0.72],
           [crownR, -crownR * 0.72],
@@ -659,8 +678,8 @@ export function buildConceptThreeGroup(
           facadeBucket,
           corners,
           concept.roofDeckHeightM,
-          concept.roofDeckHeightM + 2.4,
-          2.4,
+          crownTopZ,
+          crownTopZ - concept.roofDeckHeightM,
           2.4,
           1, // slatted architectural MEP crown
           true,
@@ -1006,10 +1025,12 @@ export function buildConceptThreeGroup(
     const envMat = new THREE.MeshPhysicalMaterial({
       color: 0xd92b2b,
       transparent: true,
-      opacity: options.showBuilding ? 0.09 : 0.24,
+      opacity: options.showBuilding ? 0.12 : 0.26,
       roughness: 0.35,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      // Single unified convex polyhedron with outward CCW normals: FrontSide guarantees
+      // at most one translucent red fragment per camera ray (zero double-opacity overlap!).
+      side: THREE.FrontSide,
     });
     group.add(new THREE.Mesh(envGeo, envMat));
     disposables.push(envGeo, envMat);

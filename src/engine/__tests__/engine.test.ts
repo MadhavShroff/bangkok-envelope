@@ -4,20 +4,33 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FAR_BONUSES,
   DEFAULT_RULE_TOGGLES,
+  METROPOLITAN_BANGKOK_SITES,
   PRESET_PLOTS,
 } from "../presets";
 import { runFeasibilityHybridOpt } from "../pipelines";
-import { computeFrontSetbackM } from "../bangkok-rules";
+import { computeFrontSetbackM, normalizeZoneCode } from "../bangkok-rules";
+import { LOD_PROFILES, resolveLodTierWithHysteresis } from "../lod-system";
+import * as THREE from "three";
 import {
   anchoredUtmToLngLat,
+  edgeInwardNormal,
   lngLatToAnchoredUtm,
   lngLatToUtm47N,
   pointInPolygon,
+  pointToSegmentDistance,
   poleOfInaccessibility,
   polygonArea,
+  signedArea,
   utm47NToLngLat,
 } from "../geo";
-import { applyPerEdgeSetbacks, offsetPolygons, unionParcelsLngLat } from "../polygon-ops";
+import {
+  applyPerEdgeSetbacks,
+  convexHullCCW,
+  isConvexCCW,
+  offsetPolygons,
+  unionParcelsLngLat,
+} from "../polygon-ops";
+import { buildConceptThreeGroup } from "../building-mesh-builder";
 import type { PlotInput, Vec2 } from "../types";
 
 describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", () => {
@@ -414,6 +427,332 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
     for (const ep of elevRampEastPts) {
       const minGap = Math.min(...ugPortalWestPts.map((wp) => Math.hypot(ep[0] - wp[0], ep[1] - wp[1])));
       expect(minGap).toBeLessThan(0.25);
+    }
+  });
+
+  it("enforces consistent 3-tier LOD hysteresis across all 5 asset classes & solves mainland Bangkok zones (พ.5, ย.7)", () => {
+    // 1. Unified 3-Tier LOD hysteresis: no oscillation at boundary zooms
+    expect(resolveLodTierWithHysteresis(11.5, 2, "auto")).toBe(0);
+    expect(resolveLodTierWithHysteresis(13.6, 0, "auto")).toBe(0); // hysteresis holds LOD 0 until >= 13.8
+    expect(resolveLodTierWithHysteresis(13.9, 0, "auto")).toBe(1);
+    expect(resolveLodTierWithHysteresis(15.7, 2, "auto")).toBe(2); // hysteresis holds LOD 2 until < 15.6
+    expect(resolveLodTierWithHysteresis(15.5, 2, "auto")).toBe(1);
+    // Manual lock overrides zoom deterministically
+    expect(resolveLodTierWithHysteresis(17.5, 2, 0)).toBe(0);
+    expect(resolveLodTierWithHysteresis(11.0, 0, 2)).toBe(2);
+
+    // Every LOD tier defines all 5 asset classes explicitly
+    for (const tier of [0, 1, 2] as const) {
+      const p = LOD_PROFILES[tier];
+      expect(p.buildingsMode).toBeTruthy();
+      expect(p.terrainMode).toBeTruthy();
+      expect(p.transitMode).toBeTruthy();
+      expect(p.zoningMode).toBeTruthy();
+      expect(p.lifeMode).toBeTruthy();
+    }
+
+    // 2. Mainland Bangkok CBD & Outskirt hero sites solve cleanly under real enacted B.E. 2556 zoning
+    expect(normalizeZoneCode("พ.๕-๖")).toBe("พ.5");
+    expect(normalizeZoneCode("ย.๗-๒๘")).toBe("ย.7");
+    expect(METROPOLITAN_BANGKOK_SITES.length).toBe(3);
+
+    const silom = runFeasibilityHybridOpt(METROPOLITAN_BANGKOK_SITES[0]);
+    expect(silom.rules.zoneCode).toBe("พ.5");
+    expect(silom.rules.baseFar).toBe(10.0);
+    expect(silom.rules.osrPct).toBe(3.0);
+    expect(silom.concepts[0].compliant).toBe(true);
+
+    const bangna = runFeasibilityHybridOpt(METROPOLITAN_BANGKOK_SITES[2]);
+    expect(bangna.rules.zoneCode).toBe("ย.7");
+    expect(bangna.rules.baseFar).toBe(5.0);
+    expect(bangna.rules.osrPct).toBe(6.0);
+    expect(bangna.concepts[0].compliant).toBe(true);
+
+    // 3. Verify city-wide authoritative Bangkok zoning (607 polygons) & transit (460 features) bundles exist
+    const metroZone = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "server-data/bangkok-zoning-2556-metro.geojson"), "utf-8")
+    ) as { features: unknown[] };
+    const metroTransit = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "server-data/bangkok-transit-metro.geojson"), "utf-8")
+    ) as { features: unknown[] };
+    const cbdBldgs = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "server-data/bangkok-cbd-buildings.geojson"), "utf-8")
+    ) as { features: unknown[] };
+
+    expect(metroZone.features.length).toBeGreaterThanOrEqual(600);
+    expect(metroTransit.features.length).toBeGreaterThanOrEqual(450);
+    expect(cbdBldgs.features.length).toBeGreaterThanOrEqual(2500);
+  });
+
+  it("computes strictly convex CCW hulls via Andrew's monotone chain (eliminating concave notches, collinear points & duplicates)", () => {
+    // Concave U-shape with interior collinear points, duplicate corners, and interior noise points
+    const noisyConcave: Vec2[] = [
+      [0, 0],
+      [10, 0], // collinear on bottom edge
+      [20, 0], // collinear on bottom edge
+      [30, 0],
+      [30, 0], // exact duplicate
+      [30, 15], // collinear on right edge
+      [30, 30],
+      [20, 30],
+      [20, 10], // deep concave U-notch interior
+      [10, 10], // deep concave U-notch interior
+      [10, 30],
+      [0, 30],
+      [0, 15], // collinear on left edge
+      [15, 15], // interior point
+      [15, 2], // interior point
+    ];
+
+    const hull = convexHullCCW(noisyConcave);
+    // Exact outer square: 4 corners, zero collinear interior points, zero duplicates
+    expect(hull.length).toBe(4);
+    expect(signedArea(hull)).toBeCloseTo(900, 4);
+    expect(isConvexCCW(hull)).toBe(true);
+
+    // Every consecutive turn must be STRICTLY left (cross > 0 -> zero collinear vertices)
+    for (let i = 0; i < hull.length; i++) {
+      const a = hull[i];
+      const b = hull[(i + 1) % hull.length];
+      const c = hull[(i + 2) % hull.length];
+      const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+      expect(cross).toBeGreaterThan(1e-4);
+    }
+
+    // 100% of input points must lie inside or on the boundary of the convex hull
+    for (const pt of noisyConcave) {
+      for (let i = 0; i < hull.length; i++) {
+        const a = hull[i];
+        const b = hull[(i + 1) % hull.length];
+        const side = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+        expect(side).toBeGreaterThanOrEqual(-1e-6);
+      }
+    }
+
+    // Degenerate inputs (empty, < 3 pts, all-collinear pts) return []
+    expect(convexHullCCW([])).toEqual([]);
+    expect(convexHullCCW([[0, 0], [5, 5]])).toEqual([]);
+    expect(convexHullCCW([[0, 0], [2, 2], [5, 5], [10, 10]])).toEqual([]);
+
+    // Overlapping AND survey-gap-adjacent parcel union produces a single clean CCW outer polygon
+    const pA: [number, number][] = [
+      [100.5320, 13.8060],
+      [100.5323, 13.8060],
+      [100.5323, 13.8063],
+      [100.5320, 13.8063],
+    ];
+    const pOverlap: [number, number][] = [
+      [100.5322, 13.8061],
+      [100.5325, 13.8061],
+      [100.5325, 13.8064],
+      [100.5322, 13.8064],
+    ];
+    const pGap: [number, number][] = [
+      [100.532307, 13.8060], // ~0.75m survey gap east of pA
+      [100.5326, 13.8060],
+      [100.5326, 13.8063],
+      [100.532307, 13.8063],
+    ];
+    const mergedOverlap = unionParcelsLngLat(pA, pOverlap);
+    expect(mergedOverlap).not.toBeNull();
+    expect(signedArea(mergedOverlap!.map((p) => lngLatToAnchoredUtm(p)))).toBeGreaterThan(0);
+
+    const mergedGap = unionParcelsLngLat(pA, pGap);
+    expect(mergedGap).not.toBeNull();
+    expect(signedArea(mergedGap!.map((p) => lngLatToAnchoredUtm(p)))).toBeGreaterThan(0);
+  });
+
+  it("enforces zero vertical or 2:1 protrusion across ALL 4 presets, ALL 3 metro sites & ALL concepts (01..04)", () => {
+    const allSites: PlotInput[] = [
+      ...PRESET_PLOTS,
+      ...METROPOLITAN_BANGKOK_SITES,
+      // Also test Preset #1 under Draft 4 (FAR 10:1) to confirm un-truncated statutory envelope holds
+      { ...PRESET_PLOTS[0], id: "taopoon-pracharat-38608-draft4", draft4Preview: true },
+    ];
+
+    for (const site of allSites) {
+      const res = runFeasibilityHybridOpt(site);
+      const env = res.envelope;
+      expect(env.maxEnvelopeHeightM).toBeGreaterThan(0);
+
+      // Preset #1 (25m road, FAR 7:1) must NEVER be artificially truncated below its true 2:1 envelope (~150m)
+      if (site.id === "taopoon-pracharat-38608") {
+        expect(env.maxEnvelopeHeightM).toBeGreaterThan(100);
+        // Confirm crisp 63.43 deg sloped 2:1 roof face exists in the envelope mesh
+        let slopedTriCount = 0;
+        for (let i = 0; i < env.normals.length; i += 9) {
+          const nz = env.normals[i + 2];
+          if (nz > 0.3 && nz < 0.6) slopedTriCount++;
+        }
+        expect(slopedTriCount).toBeGreaterThan(0);
+      }
+
+      const n = res.plotLocal.length;
+      const maxW = Math.max(...site.roadEdges.map((r) => r.roadWidthM));
+      const governingRoads = site.ruleToggles.skyExposure2to1
+        ? site.roadEdges.filter((r) => r.roadWidthM >= maxW - 0.1)
+        : [];
+
+      expect(res.concepts.length).toBe(4);
+      for (const concept of res.concepts) {
+        // 1. ZERO building taller than its red legal envelope (highest point = roof deck + crown)
+        expect(concept.topHeightM).toBeLessThanOrEqual(env.maxEnvelopeHeightM + 1e-3);
+        expect(concept.compliant).toBe(true);
+        expect(concept.failCount).toBe(0);
+
+        // 2. Every vertex of every floor slab AND rooftop crown sits inside the 2:1 sky-exposure plane
+        //    AND strictly below result.envelope.maxEnvelopeHeightM
+        for (let fi = 0; fi < concept.floors.length; fi++) {
+          const fl = concept.floors[fi];
+          const isTop = fi === concept.floors.length - 1;
+          const checkZ = isTop ? concept.topHeightM : fl.topElevationM;
+          expect(checkZ).toBeLessThanOrEqual(env.maxEnvelopeHeightM + 1e-3);
+
+          for (const ring of fl.polygons) {
+            for (const pt of ring) {
+              for (const re of governingRoads) {
+                const idx = ((re.edgeIndex % n) + n) % n;
+                const a = res.plotLocal[idx];
+                const b = res.plotLocal[(idx + 1) % n];
+                const [inX, inY] = edgeInwardNormal(a, b);
+                const maxAllowedZ =
+                  2 * ((pt[0] - a[0]) * inX + (pt[1] - a[1]) * inY + re.roadWidthM);
+                expect(checkZ).toBeLessThanOrEqual(maxAllowedZ + 1e-3);
+              }
+            }
+          }
+        }
+
+        // 3. Rendered 3D Three.js building mesh (including rooftop crown!) NEVER exceeds envelope height
+        const built = buildConceptThreeGroup(concept, res.plotLocal, env, {
+          showEnvelope: true,
+          showSkyPlane: false,
+          showBuilding: true,
+          showFoliage: false,
+          showBasements: false,
+          designIndex: 0,
+        });
+        for (const child of built.group.children) {
+          if (child instanceof THREE.Mesh) {
+            const posAttr = child.geometry.getAttribute("position");
+            if (posAttr) {
+              for (let k = 0; k < posAttr.count; k++) {
+                expect(posAttr.getZ(k)).toBeLessThanOrEqual(env.maxEnvelopeHeightM + 1e-2);
+              }
+            }
+          }
+        }
+        built.dispose();
+      }
+    }
+  });
+
+  it("renders strictly single convex-hull legal envelopes with ZERO overlapping sub-cells on Plot #3 (#148053) and Plot #4 (#1601)", () => {
+    const targetIds = ["taopoon-inner-soi-148053", "taopoon-superblock-1601", "taopoon-concave-7637"];
+
+    for (const id of targetIds) {
+      const plot = PRESET_PLOTS.find((p) => p.id === id)!;
+      const res = runFeasibilityHybridOpt(plot);
+      const env = res.envelope;
+      const pos = env.positions;
+      const nrm = env.normals;
+      const triCount = pos.length / 9;
+      expect(triCount).toBeGreaterThanOrEqual(12);
+
+      // 1. Collect unique face planes (n·x = d) and all mesh vertices
+      const facePlanes: Array<{ nx: number; ny: number; nz: number; d: number }> = [];
+      const allVerts: Array<[number, number, number]> = [];
+      for (let t = 0; t < triCount; t++) {
+        const i = t * 9;
+        const v0: [number, number, number] = [pos[i], pos[i + 1], pos[i + 2]];
+        const v1: [number, number, number] = [pos[i + 3], pos[i + 4], pos[i + 5]];
+        const v2: [number, number, number] = [pos[i + 6], pos[i + 7], pos[i + 8]];
+        allVerts.push(v0, v1, v2);
+        const nx = nrm[i],
+          ny = nrm[i + 1],
+          nz = nrm[i + 2];
+        const d = nx * v0[0] + ny * v0[1] + nz * v0[2];
+        const exists = facePlanes.some(
+          (fp) =>
+            fp.nx * nx + fp.ny * ny + fp.nz * nz > 0.999 && Math.abs(fp.d - d) < 0.02
+        );
+        if (!exists) facePlanes.push({ nx, ny, nz, d });
+      }
+
+      // 2. Global 3D convexity invariant: EVERY vertex lies on or inside EVERY face half-space
+      //    (proves strictly ONE unified convex polyhedron — ZERO concave notches & ZERO sub-cells!)
+      for (const fp of facePlanes) {
+        for (const v of allVerts) {
+          const signed = fp.nx * v[0] + fp.ny * v[1] + fp.nz * v[2] - fp.d;
+          expect(signed).toBeLessThanOrEqual(0.02);
+        }
+      }
+
+      // 3. ZERO opposing-normal coplanar internal shared walls (which caused double-opacity red seams!)
+      let internalWallPairs = 0;
+      for (let i = 0; i < facePlanes.length; i++) {
+        for (let j = i + 1; j < facePlanes.length; j++) {
+          const a = facePlanes[i];
+          const b = facePlanes[j];
+          const dot = a.nx * b.nx + a.ny * b.ny + a.nz * b.nz;
+          if (dot < -0.99 && Math.abs(a.d + b.d) < 0.05) {
+            internalWallPairs++;
+          }
+        }
+      }
+      expect(internalWallPairs).toBe(0);
+
+      // 4. ZERO stray internal diagonal wireframe edges cutting across the interior of the hull footprint:
+      //    every horizontal edge at z=0 and every vertical edge must lie strictly on the 2D convex hull boundary!
+      const basePts2D: Vec2[] = [];
+      for (const v of allVerts) {
+        if (Math.abs(v[2]) < 0.05) basePts2D.push([v[0], v[1]]);
+      }
+      const hull2D = convexHullCCW(basePts2D);
+      expect(hull2D.length).toBeGreaterThanOrEqual(3);
+
+      const ep = env.edgePositions;
+      for (let i = 0; i < ep.length; i += 6) {
+        const ax = ep[i],
+          ay = ep[i + 1],
+          az = ep[i + 2];
+        const bx = ep[i + 3],
+          by = ep[i + 4],
+          bz = ep[i + 5];
+        const mid: Vec2 = [(ax + bx) * 0.5, (ay + by) * 0.5];
+        // For bottom edges (z ≈ 0) or vertical edges, midpoint must sit on the exterior hull boundary (dist < 0.05m)
+        const isBottom = Math.abs(az) < 0.05 && Math.abs(bz) < 0.05;
+        const isVertical = Math.hypot(bx - ax, by - ay) < 0.05;
+        if (isBottom || isVertical) {
+          let minBoundaryDist = Infinity;
+          for (let k = 0; k < hull2D.length; k++) {
+            const d = pointToSegmentDistance(mid, hull2D[k], hull2D[(k + 1) % hull2D.length]);
+            if (d < minBoundaryDist) minBoundaryDist = d;
+          }
+          expect(minBoundaryDist).toBeLessThan(0.05);
+        }
+      }
+
+      // 5. Translucent red legal envelope uses FrontSide + depthWrite=false (zero double-opacity overlap!)
+      const built = buildConceptThreeGroup(res.concepts[0], res.plotLocal, env, {
+        showEnvelope: true,
+        showSkyPlane: false,
+        showBuilding: false,
+        showFoliage: false,
+        showBasements: false,
+        designIndex: 0,
+      });
+      const envMeshes = built.group.children.filter(
+        (c): c is THREE.Mesh =>
+          c instanceof THREE.Mesh &&
+          c.material instanceof THREE.MeshPhysicalMaterial &&
+          c.material.color.getHex() === 0xd92b2b
+      );
+      expect(envMeshes.length).toBe(1);
+      const envMat = envMeshes[0].material as THREE.MeshPhysicalMaterial;
+      expect(envMat.side).toBe(THREE.FrontSide);
+      expect(envMat.depthWrite).toBe(false);
+      built.dispose();
     }
   });
 });

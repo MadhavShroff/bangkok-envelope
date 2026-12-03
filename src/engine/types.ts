@@ -3,7 +3,20 @@ export type Vec2 = [number, number]; // [xEastMeters, yNorthMeters] in Anchored 
 export type Vec3 = [number, number, number]; // [xEast, yNorth, zUp]
 
 export type BuildingType = "condo" | "office" | "hotel" | "mixed_use";
-export type ZoneCode = "พ.3" | "พ.4";
+export type ZoneCode =
+  | "พ.5"
+  | "พ.4"
+  | "พ.3"
+  | "พ.2"
+  | "พ.1"
+  | "ย.10"
+  | "ย.9"
+  | "ย.8"
+  | "ย.7"
+  | "ย.6"
+  | "ย.5"
+  | "ย.4"
+  | "ย.3";
 export type MaterialPalette = "tropical_modern" | "brutalist_concrete" | "glass_tower";
 
 export type BreakpointTier =

@@ -9,7 +9,7 @@ import type {
   PlotInput,
   RuleToggles,
 } from "@/engine/types";
-import { PRESET_PLOTS } from "@/engine/presets";
+import { METROPOLITAN_BANGKOK_SITES, PRESET_PLOTS } from "@/engine/presets";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
@@ -91,6 +91,36 @@ function formatHour(h: number): string {
   return `${String(hr).padStart(2, "0")}:${String(mn).padStart(2, "0")}`;
 }
 
+function formatShortDatasetDate(raw: string): string {
+  const trimmed = raw.trim();
+
+  // Leading ISO date like "2026-01-20 (Last ArcGIS edit)" -> "2026-01-20"
+  const isoStart = trimmed.match(/^(\d{4}-\d{2}-\d{2})\b/);
+  if (isoStart) {
+    return isoStart[1];
+  }
+
+  // "Through 2026-07-31 (Tao Poon) / 2026-10-19 (CBD)" -> "Thru 2026-10-19"
+  const isoMatches = trimmed.match(/\d{4}-\d{2}-\d{2}/g);
+  if (isoMatches && isoMatches.length > 0) {
+    return `Thru ${isoMatches[isoMatches.length - 1]}`;
+  }
+
+  // Year range like "2025–2026 (Live city-wide coverage)" -> "2025–2026"
+  const yearRange = trimmed.match(/^(\d{4}[–-]\d{4})\b/);
+  if (yearRange) {
+    return yearRange[1];
+  }
+
+  // Year + Buddhist Era year like "2026 (B.E. 2569 survey, 99.1% ...)" -> "2026 · B.E. 2569"
+  const yearWithBe = trimmed.match(/^(\d{4})\b.*?(B\.E\.\s*\d{4})/i);
+  if (yearWithBe) {
+    return `${yearWithBe[1]} · ${yearWithBe[2].replace(/\s+/g, " ")}`;
+  }
+
+  return trimmed.replace(/\s*\([^)]*\)/g, "").trim();
+}
+
 export function LeftControlRail({
   plot,
   result,
@@ -147,21 +177,21 @@ export function LeftControlRail({
   const activeRoadIndices = new Set(plot.roadEdges.map((r) => r.edgeIndex));
 
   return (
-    <aside className="w-full lg:w-[340px] xl:w-[375px] shrink-0 border-r-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
+    <aside className="w-full max-w-full min-w-0 lg:w-[340px] xl:w-[375px] shrink-0 border-r-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto overflow-x-hidden h-full flex flex-col">
       {/* SECTION 01: REAL OFFICIAL BMA PARCELS & ZONE พ.3-6 */}
-      <section className="p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold uppercase tracking-wider">
+      <section className="p-3.5 sm:p-5 space-y-4 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <h2 className="text-base font-bold uppercase tracking-wider min-w-0 break-words">
             01 // PLOT & ZONE {rules.subzone}
           </h2>
-          <Badge variant={plot.draft4Preview ? "default" : "fail"} className="text-xs">
+          <Badge variant={plot.draft4Preview ? "default" : "fail"} className="text-xs shrink-0">
             FAR {rules.baseFar}:1 · OSR {rules.osrPct}%
           </Badge>
         </div>
 
         {/* Official Surveyed Chanote Parcel Deed Reference */}
         {plot.parcelMeta && plot.parcelMeta.isOfficialParcel && (
-          <div className="border-2 border-[#0E0E0E] bg-[#E7E5DD] px-3 py-2 flex items-center justify-between gap-2">
+          <div className="border-2 border-[#0E0E0E] bg-[#E7E5DD] px-3 py-2 flex items-center justify-between gap-2 min-w-0 max-w-full">
             <div className="flex items-center gap-1.5 min-w-0">
               <FileCheck2 className="w-4 h-4 text-[#156E3B] shrink-0" />
               <span className="font-mono text-[11px] font-bold truncate">
@@ -174,7 +204,7 @@ export function LeftControlRail({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-2">
+        <div className="grid grid-cols-1 gap-2 min-w-0">
           {PRESET_PLOTS.map((p) => {
             const active = plot.id === p.id;
             return (
@@ -182,13 +212,13 @@ export function LeftControlRail({
                 key={p.id}
                 type="button"
                 onClick={() => onSelectPreset(p)}
-                className={`w-full text-left px-3.5 py-2.5 border-2 border-[#0E0E0E] transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                className={`w-full max-w-full min-w-0 text-left px-3.5 py-2.5 border-2 border-[#0E0E0E] transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                   active
                     ? "bg-[#0E0E0E] text-[#F4F3EE]"
                     : "bg-[#F4F3EE] text-[#0E0E0E] hover:bg-[#E7E5DD]"
                 }`}
               >
-                <span className="font-bold text-sm uppercase tracking-tight">
+                <span className="font-bold text-sm uppercase tracking-tight min-w-0 break-words">
                   {p.name}
                 </span>
                 <span className="font-mono text-xs opacity-80 shrink-0">
@@ -199,27 +229,58 @@ export function LeftControlRail({
           })}
         </div>
 
-        <p className="font-mono text-[11px] text-[#57554F]">
+        <div className="space-y-1.5 pt-1 min-w-0">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#57554F] break-words">
+            MAINLAND BANGKOK CBD &amp; OUTSKIRTS (50 DISTRICTS)
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 min-w-0">
+            {METROPOLITAN_BANGKOK_SITES.map((site) => {
+              const active = plot.id === site.id;
+              return (
+                <button
+                  key={site.id}
+                  type="button"
+                  onClick={() => onSelectPreset(site)}
+                  data-testid={`preset-${site.id}`}
+                  className={`w-full max-w-full min-w-0 text-left px-3 py-2 border-2 border-[#0E0E0E] transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                    active
+                      ? "bg-[#D92B2B] text-white"
+                      : "bg-[#FAF9F5] text-[#0E0E0E] hover:bg-[#E7E5DD]"
+                  }`}
+                >
+                  <span className="font-bold text-xs uppercase tracking-tight min-w-0 truncate">
+                    {site.name}
+                  </span>
+                  <span className="font-mono text-[11px] opacity-85 shrink-0">
+                    {site.roadEdges[0]?.roadWidthM}m · {site.zoneCode}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <p className="font-mono text-[11px] text-[#57554F] break-words">
           CLICK ANY OF 2,833 SURVEYED PARCELS DIRECTLY ON THE MAP, OR SKETCH YOUR OWN:
         </p>
 
         <Button
           variant={isDrawing ? "accent" : "outline"}
           size="lg"
-          className="w-full text-sm"
+          className="w-full max-w-full text-xs sm:text-sm px-3 whitespace-normal text-center leading-tight h-auto min-h-12 py-2.5"
           onClick={() => onToggleDrawing(!isDrawing)}
         >
-          <Pencil className="w-4 h-4" />
-          {isDrawing ? "DRAWING ACTIVE — CLICK MAP" : "DRAW CUSTOM POLYGON ON MAP"}
+          <Pencil className="w-4 h-4 shrink-0" />
+          <span>{isDrawing ? "DRAWING ACTIVE — CLICK MAP" : "DRAW CUSTOM POLYGON ON MAP"}</span>
         </Button>
 
         {/* Draft 4 (2026) Upzone Preview Toggle */}
-        <div className="flex items-center justify-between gap-3 border-2 border-[#0E0E0E] p-3 bg-[#F4F3EE]">
-          <div>
-            <p className="text-xs font-bold uppercase">
+        <div className="flex items-center justify-between gap-3 border-2 border-[#0E0E0E] p-3 bg-[#F4F3EE] min-w-0 max-w-full">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold uppercase break-words">
               DRAFT 4 (2026) UPZONE PREVIEW
             </p>
-            <p className="font-mono text-[10px] text-[#57554F]">
+            <p className="font-mono text-[10px] text-[#57554F] break-words">
               Switch พ.3-6 (FAR 7:1) → Draft พ.8-2 (FAR 10:1 · OSR 3.5%)
             </p>
           </div>
@@ -227,22 +288,27 @@ export function LeftControlRail({
             checked={Boolean(plot.draft4Preview)}
             onCheckedChange={onToggleDraft4}
             aria-label="Draft 4 Upzone Preview"
+            className="shrink-0"
           />
         </div>
 
         {/* Bold Plot Telemetry */}
-        <div className="grid grid-cols-3 border-2 border-[#0E0E0E] divide-x-2 divide-[#0E0E0E] bg-[#F4F3EE]">
-          <div className="p-2.5">
-            <p className="font-mono text-[11px] font-bold text-[#57554F]">PLOT AREA</p>
-            <p className="font-mono text-xl font-bold leading-tight mt-0.5">
+        <div className="grid grid-cols-3 border-2 border-[#0E0E0E] divide-x-2 divide-[#0E0E0E] bg-[#F4F3EE] min-w-0 max-w-full">
+          <div className="p-2 sm:p-2.5 min-w-0">
+            <p className="font-mono text-[10px] sm:text-[11px] font-bold text-[#57554F] truncate">
+              PLOT AREA
+            </p>
+            <p className="font-mono text-lg xl:text-xl font-bold leading-tight mt-0.5 break-words">
               {Math.round(rules.plotAreaSqm).toLocaleString("en-US")}
               <span className="text-xs ml-0.5">m²</span>
             </p>
           </div>
-          <div className="p-2.5">
-            <p className="font-mono text-[11px] font-bold text-[#57554F]">FRONTAGE</p>
+          <div className="p-2 sm:p-2.5 min-w-0">
+            <p className="font-mono text-[10px] sm:text-[11px] font-bold text-[#57554F] truncate">
+              FRONTAGE
+            </p>
             <p
-              className={`font-mono text-xl font-bold leading-tight mt-0.5 ${
+              className={`font-mono text-lg xl:text-xl font-bold leading-tight mt-0.5 break-words ${
                 rules.frontageWidthM < 12 ? "text-[#D92B2B]" : ""
               }`}
             >
@@ -250,9 +316,11 @@ export function LeftControlRail({
               <span className="text-xs ml-0.5">m</span>
             </p>
           </div>
-          <div className="p-2.5">
-            <p className="font-mono text-[11px] font-bold text-[#57554F]">MRT TAO POON</p>
-            <p className="font-mono text-xl font-bold leading-tight mt-0.5">
+          <div className="p-2 sm:p-2.5 min-w-0">
+            <p className="font-mono text-[10px] sm:text-[11px] font-bold text-[#57554F] truncate">
+              NEAREST RAIL
+            </p>
+            <p className="font-mono text-lg xl:text-xl font-bold leading-tight mt-0.5 break-words">
               {plot.transitDistanceM}
               <span className="text-xs ml-0.5">m</span>
             </p>
@@ -263,18 +331,19 @@ export function LeftControlRail({
       <Separator />
 
       {/* SECTION 02: ARCHITECTURAL BEAUTIFICATION & LIGHTING */}
-      <section className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5">
-            <Palette className="w-4 h-4" /> 02 // FACADE, SUN & FOLIAGE
+      <section className="p-3.5 sm:p-5 space-y-4 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+            <Palette className="w-4 h-4 shrink-0" />
+            <span className="break-words">02 // FACADE, SUN & FOLIAGE</span>
           </h2>
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-[10px] shrink-0">
             0.05MS GPU
           </Badge>
         </div>
 
         {/* Material Palette */}
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5 min-w-0">
           {(
             [
               ["tropical_modern", "TROPICAL"],
@@ -286,7 +355,7 @@ export function LeftControlRail({
               key={id}
               type="button"
               onClick={() => onChangePalette(id)}
-              className={`py-2 border-2 border-[#0E0E0E] font-mono text-xs font-bold cursor-pointer transition-colors ${
+              className={`py-2 px-1 border-2 border-[#0E0E0E] font-mono text-xs font-bold cursor-pointer transition-colors min-w-0 truncate ${
                 palette === id
                   ? "bg-[#0E0E0E] text-[#FAF9F5]"
                   : "bg-[#F4F3EE] text-[#0E0E0E] hover:bg-[#E7E5DD]"
@@ -298,12 +367,12 @@ export function LeftControlRail({
         </div>
 
         {/* Time-of-Day Sun & Dusk Window Glow */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between font-mono text-xs font-bold">
-            <span className="flex items-center gap-1.5">
-              <Sun className="w-3.5 h-3.5" /> BANGKOK SUN & DUSK
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-xs font-bold min-w-0">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <Sun className="w-3.5 h-3.5 shrink-0" /> BANGKOK SUN & DUSK
             </span>
-            <span className="text-[#D92B2B]">
+            <span className="text-[#D92B2B] shrink-0">
               {formatHour(hourOfDay)} {hourOfDay >= 17.5 ? "· DUSK GLOW" : "· DAY"}
             </span>
           </div>
@@ -314,7 +383,7 @@ export function LeftControlRail({
             value={[hourOfDay]}
             onValueChange={([v]) => onChangeHour(v)}
           />
-          <div className="flex justify-between font-mono text-[10px] text-[#57554F]">
+          <div className="flex justify-between gap-1 font-mono text-[10px] text-[#57554F] min-w-0">
             <span>07:00 AM</span>
             <span>12:00 NOON</span>
             <span>17:30 GOLDEN</span>
@@ -323,14 +392,14 @@ export function LeftControlRail({
         </div>
 
         {/* Foliage + Rooftop Infinity Pool Switch */}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2">
-            <Trees className="w-4 h-4 text-[#156E3B]" />
-            <div>
-              <p className="text-xs font-bold uppercase">
+        <div className="flex items-center justify-between gap-3 pt-1 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Trees className="w-4 h-4 text-[#156E3B] shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold uppercase break-words">
                 TROPICAL FOLIAGE & ROOFTOP POOL
               </p>
-              <p className="font-mono text-[10px] text-[#57554F]">
+              <p className="font-mono text-[10px] text-[#57554F] break-words">
                 Instanced trees on 50% soil + sky terraces
               </p>
             </div>
@@ -339,6 +408,7 @@ export function LeftControlRail({
             checked={showFoliage}
             onCheckedChange={onToggleFoliage}
             aria-label="Tropical Foliage and Pool"
+            className="shrink-0"
           />
         </div>
       </section>
@@ -346,15 +416,15 @@ export function LeftControlRail({
       <Separator />
 
       {/* SECTION 03: BUILDING TYPE & ROAD WIDTH */}
-      <section className="p-5 space-y-5">
-        <div className="flex items-center gap-2">
-          <Building2 className="w-4 h-4" />
-          <h2 className="text-base font-bold uppercase tracking-wider">
+      <section className="p-3.5 sm:p-5 space-y-5 min-w-0 max-w-full">
+        <div className="flex items-center gap-2 min-w-0">
+          <Building2 className="w-4 h-4 shrink-0" />
+          <h2 className="text-base font-bold uppercase tracking-wider break-words min-w-0">
             03 // BUILDING TYPE & ROAD
           </h2>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 min-w-0">
           {BUILDING_TYPES.map((bt) => {
             const active = plot.buildingType === bt.id;
             return (
@@ -362,7 +432,7 @@ export function LeftControlRail({
                 key={bt.id}
                 variant={active ? "default" : "outline"}
                 size="default"
-                className="text-sm"
+                className="text-sm min-w-0 px-2"
                 onClick={() => onChangeBuildingType(bt.id)}
               >
                 {bt.label}
@@ -372,12 +442,12 @@ export function LeftControlRail({
         </div>
 
         {/* Road Width Slider with Legal Cliff Markers */}
-        <div className="space-y-2">
-          <div className="flex items-baseline justify-between gap-2">
-            <label className="text-sm font-bold uppercase flex items-center gap-1.5">
-              <Route className="w-4 h-4" /> ROAD ROW WIDTH
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 min-w-0">
+            <label className="text-sm font-bold uppercase flex items-center gap-1.5 min-w-0">
+              <Route className="w-4 h-4 shrink-0" /> ROAD ROW WIDTH
             </label>
-            <span className="font-mono text-2xl font-bold text-[#D92B2B]">
+            <span className="font-mono text-2xl font-bold text-[#D92B2B] shrink-0">
               {rules.primaryRoadWidthM.toFixed(1)} m
             </span>
           </div>
@@ -391,7 +461,7 @@ export function LeftControlRail({
             step={0.5}
             onValueChange={([v]) => onChangePrimaryRoadWidth(v)}
           />
-          <div className="flex justify-between font-mono text-[11px] text-[#57554F]">
+          <div className="flex justify-between gap-1 font-mono text-[10px] sm:text-[11px] text-[#57554F] min-w-0">
             <span>4m</span>
             <span className={rules.primaryRoadWidthM < 10 ? "text-[#D92B2B] font-bold" : ""}>
               10m (HR CLIFF)
@@ -403,19 +473,19 @@ export function LeftControlRail({
           </div>
 
           {!rules.highRiseAllowed && rules.highRiseBlockReason && (
-            <div className="border-2 border-[#0E0E0E] bg-[#D92B2B] text-white p-2.5 text-xs font-mono font-bold flex gap-2 items-start">
+            <div className="border-2 border-[#0E0E0E] bg-[#D92B2B] text-white p-2.5 text-xs font-mono font-bold flex gap-2 items-start min-w-0">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{rules.highRiseBlockReason}</span>
+              <span className="min-w-0 break-words">{rules.highRiseBlockReason}</span>
             </div>
           )}
         </div>
 
         {/* Polygon Road Frontage Edge Selector */}
-        <div className="space-y-2">
-          <p className="font-mono text-xs font-bold uppercase text-[#57554F]">
+        <div className="space-y-2 min-w-0">
+          <p className="font-mono text-xs font-bold uppercase text-[#57554F] break-words">
             FRONTING ROAD EDGES (CLICK TO TOGGLE CORNER LOT)
           </p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 min-w-0">
             {plot.polygonLngLat.slice(0, 12).map((_, idx) => {
               const isRoad = activeRoadIndices.has(idx);
               return (
@@ -438,13 +508,13 @@ export function LeftControlRail({
 
         {/* Condo 60m² Parking Cliff Slider */}
         {(plot.buildingType === "condo" || plot.buildingType === "mixed_use") && (
-          <div className="space-y-2 border-2 border-[#0E0E0E] p-3 bg-[#F4F3EE]">
-            <div className="flex items-baseline justify-between">
-              <span className="font-mono text-xs font-bold uppercase">
+          <div className="space-y-2 border-2 border-[#0E0E0E] p-3 bg-[#F4F3EE] min-w-0 max-w-full">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 min-w-0">
+              <span className="font-mono text-xs font-bold uppercase min-w-0 break-words">
                 AVG UNIT SIZE (60m² CLIFF)
               </span>
               <span
-                className={`font-mono text-xl font-bold ${
+                className={`font-mono text-xl font-bold shrink-0 ${
                   rules.condoParkingCliffTriggered ? "text-[#D92B2B]" : ""
                 }`}
               >
@@ -458,7 +528,7 @@ export function LeftControlRail({
               step={1}
               onValueChange={([v]) => onChangeAvgUnitSize(v)}
             />
-            <p className="font-mono text-[11px] text-[#57554F]">
+            <p className="font-mono text-[11px] text-[#57554F] break-words">
               {rules.condoParkingCliffTriggered
                 ? "CLIFF HIT (>=60m²): BMA 2544 Cl. 83(3) forces 1 car/unit (eats FAR!)."
                 : "BELOW CLIFF (<60m²): Large Bldg floor 1 car / 120m² GFA."}
@@ -470,12 +540,12 @@ export function LeftControlRail({
       <Separator />
 
       {/* SECTION 04: ACTIVE STATUTORY RULES */}
-      <section className="p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold uppercase tracking-wider">
+      <section className="p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <h2 className="text-base font-bold uppercase tracking-wider min-w-0 break-words">
             04 // STATUTORY RULES
           </h2>
-          <span className="font-mono text-[11px] text-[#57554F]">LIVE TOGGLE</span>
+          <span className="font-mono text-[11px] text-[#57554F] shrink-0">LIVE TOGGLE</span>
         </div>
 
         {(
@@ -519,16 +589,17 @@ export function LeftControlRail({
         ).map((item) => (
           <div
             key={item.key}
-            className="flex items-center justify-between gap-3 py-1.5 border-b border-[#0E0E0E]/20 last:border-b-0"
+            className="flex items-center justify-between gap-3 py-1.5 border-b border-[#0E0E0E]/20 last:border-b-0 min-w-0"
           >
-            <div>
-              <p className="text-sm font-bold leading-tight">{item.title}</p>
-              <p className="font-mono text-[11px] text-[#57554F]">{item.sub}</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold leading-tight break-words">{item.title}</p>
+              <p className="font-mono text-[11px] text-[#57554F] break-words">{item.sub}</p>
             </div>
             <Switch
               checked={plot.ruleToggles[item.key]}
               onCheckedChange={(v) => onToggleRule(item.key, v)}
               aria-label={item.title}
+              className="shrink-0"
             />
           </div>
         ))}
@@ -537,27 +608,27 @@ export function LeftControlRail({
       <Separator />
 
       {/* SECTION 05: FAR BONUS LEVERS */}
-      <section className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold uppercase tracking-wider">
+      <section className="p-3.5 sm:p-5 space-y-4 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <h2 className="text-base font-bold uppercase tracking-wider min-w-0 break-words">
             05 // FAR BONUSES (CL. 52–57)
           </h2>
-          <Badge variant={rules.appliedBonusPct > 0 ? "pass" : "outline"}>
+          <Badge variant={rules.appliedBonusPct > 0 ? "pass" : "outline"} className="shrink-0">
             +{rules.appliedBonusPct.toFixed(1)}% / 20% CAP
           </Badge>
         </div>
 
-        <div className="space-y-2">
-          <p className="font-mono text-xs font-bold uppercase text-[#57554F]">
+        <div className="space-y-2 min-w-0">
+          <p className="font-mono text-xs font-bold uppercase text-[#57554F] break-words">
             CL. 56 GREEN BUILDING (TREES / LEED)
           </p>
-          <div className="grid grid-cols-5 gap-1">
+          <div className="grid grid-cols-5 gap-1 min-w-0">
             {GREEN_TIERS.map((g) => (
               <button
                 key={g.id}
                 type="button"
                 onClick={() => onUpdateFarBonus({ greenBuildingTier: g.id })}
-                className={`py-1.5 border-2 border-[#0E0E0E] font-mono text-xs font-bold cursor-pointer ${
+                className={`py-1.5 px-1 border-2 border-[#0E0E0E] font-mono text-xs font-bold cursor-pointer min-w-0 ${
                   plot.farBonuses.greenBuildingTier === g.id
                     ? "bg-[#156E3B] text-white"
                     : "bg-[#F4F3EE] hover:bg-[#E7E5DD]"
@@ -569,10 +640,10 @@ export function LeftControlRail({
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex justify-between font-mono text-xs font-bold">
-            <span>CL. 53 PUBLIC PLAZA (5x GFA)</span>
-            <span>{plot.farBonuses.publicPlazaSqm} m²</span>
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap justify-between gap-1 font-mono text-xs font-bold min-w-0">
+            <span className="min-w-0 break-words">CL. 53 PUBLIC PLAZA (5x GFA)</span>
+            <span className="shrink-0">{plot.farBonuses.publicPlazaSqm} m²</span>
           </div>
           <Slider
             value={[plot.farBonuses.publicPlazaSqm]}
@@ -583,12 +654,13 @@ export function LeftControlRail({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex justify-between font-mono text-xs font-bold items-center">
-            <span className="flex items-center gap-1">
-              <Train className="w-3.5 h-3.5" /> CL. 54 TRANSIT PARK-AND-RIDE
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap justify-between gap-1 font-mono text-xs font-bold items-center min-w-0">
+            <span className="flex items-center gap-1 min-w-0">
+              <Train className="w-3.5 h-3.5 shrink-0" />
+              <span className="break-words">CL. 54 TRANSIT PARK-AND-RIDE</span>
             </span>
-            <span>
+            <span className="shrink-0">
               {rules.withinTransit500m
                 ? `${plot.farBonuses.publicParkingStalls} stalls`
                 : ">500m LOCKED"}
@@ -608,29 +680,30 @@ export function LeftControlRail({
       <Separator />
 
       {/* SECTION 06: LIVE KARTAVIEW STREET-LEVEL IMAGERY */}
-      <section className="p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5">
-            <Camera className="w-4 h-4" /> 06 // SITE STREET VIEW
+      <section className="p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+            <Camera className="w-4 h-4 shrink-0" />
+            <span className="break-words">06 // SITE STREET VIEW</span>
           </h2>
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-[10px] shrink-0">
             KARTAVIEW CC-BY-SA
           </Badge>
         </div>
 
         {photosLoading ? (
-          <p className="font-mono text-xs text-[#57554F]">
+          <p className="font-mono text-xs text-[#57554F] break-words">
             Querying live KartaView 2.0 captures near plot...
           </p>
         ) : streetPhotos.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 min-w-0">
             {streetPhotos.map((ph) => (
               <a
                 key={ph.id}
                 href={ph.imageUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group block border-2 border-[#0E0E0E] bg-[#0E0E0E] overflow-hidden"
+                className="group block border-2 border-[#0E0E0E] bg-[#0E0E0E] overflow-hidden min-w-0"
               >
                 <img
                   src={ph.thumbUrl}
@@ -638,15 +711,15 @@ export function LeftControlRail({
                   className="w-full h-24 object-cover group-hover:scale-105 transition-transform"
                   loading="lazy"
                 />
-                <div className="px-2 py-1 bg-[#0E0E0E] text-[#F4F3EE] font-mono text-[10px] flex justify-between">
-                  <span>{ph.shotDate || "2026"}</span>
-                  <span>{ph.projection}</span>
+                <div className="px-2 py-1 bg-[#0E0E0E] text-[#F4F3EE] font-mono text-[10px] flex justify-between gap-1 min-w-0">
+                  <span className="truncate">{ph.shotDate || "2026"}</span>
+                  <span className="shrink-0">{ph.projection}</span>
                 </div>
               </a>
             ))}
           </div>
         ) : (
-          <p className="font-mono text-xs text-[#57554F]">
+          <p className="font-mono text-xs text-[#57554F] break-words">
             No KartaView captures in immediate 240m radius.
           </p>
         )}
@@ -655,30 +728,43 @@ export function LeftControlRail({
       <Separator />
 
       {/* SECTION 07: DATASET DATES & PROVENANCE (EXPLICIT FRESHNESS DISCLOSURE) */}
-      <section className="p-5 space-y-3" data-testid="dataset-provenance-section">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5">
-            <Calendar className="w-4 h-4" /> 07 // DATASET DATES
+      <section
+        className="p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full"
+        data-testid="dataset-provenance-section"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <h2 className="text-base font-bold uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span className="break-words">07 // DATASET DATES</span>
           </h2>
-          <Badge variant="pass" className="text-[10px]">
+          <Badge variant="pass" className="text-[10px] shrink-0">
             UTM 47N VERIFIED
           </Badge>
         </div>
 
         {provenance ? (
-          <div className="border-2 border-[#0E0E0E] divide-y divide-[#0E0E0E]/30 bg-[#F4F3EE] font-mono text-[10px]">
+          <div className="divide-y divide-[#0E0E0E]/20 border-2 border-[#0E0E0E] bg-[#FAF9F5] min-w-0 max-w-full">
             {provenance.datasets.map((d) => (
-              <div key={d.layer} className="p-2 flex flex-col gap-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#0E0E0E]">{d.layer}</span>
-                  <span className="text-[#D92B2B] font-bold shrink-0">{d.datasetDate}</span>
+              <div key={d.layer} className="px-3 py-2.5 flex flex-col gap-1 min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <span className="text-xs font-bold text-[#0E0E0E] leading-snug min-w-0 break-words">
+                    {d.layer}
+                  </span>
+                  <span
+                    className="text-[10px] font-mono font-bold text-[#D92B2B] whitespace-nowrap shrink-0 bg-[#F4F3EE] border border-[#0E0E0E]/25 px-1.5 py-0.5 leading-none"
+                    title={d.datasetDate}
+                  >
+                    {formatShortDatasetDate(d.datasetDate)}
+                  </span>
                 </div>
-                <span className="text-[#57554F] truncate">{d.authority}</span>
+                <p className="text-[11px] text-[#57554F] leading-snug break-words">
+                  {d.authority}
+                </p>
               </div>
             ))}
           </div>
         ) : (
-          <p className="font-mono text-[11px] text-[#57554F]">
+          <p className="font-mono text-[11px] text-[#57554F] break-words">
             Loading dataset provenance timestamps...
           </p>
         )}

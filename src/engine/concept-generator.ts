@@ -62,13 +62,16 @@ function createFloorClipCache(
 
   return {
     get(baseKey, basePolys, extraInsetM, skyTopZ) {
-      const cuts = governingRoads.map((re) =>
-        Math.max(0, skyTopZ / 2 - re.roadWidthM)
-      );
+      // Ceil upward to 5mm increments (+1mm safety margin) so cache bucketing & Clipper int64
+      // quantization NEVER allow any vertex to protrude outside the MR 55 Cl. 44 2:1 plane!
+      const cuts = governingRoads.map((re) => {
+        const raw = Math.max(0, skyTopZ / 2 - re.roadWidthM);
+        return raw > 1e-4 ? Math.ceil((raw + 0.001) * 200) / 200 : 0;
+      });
       const maxCut = cuts.length > 0 ? Math.max(...cuts) : 0;
       const qInset = Math.round(extraInsetM * 50);
-      const qCut = Math.round(maxCut * 50);
-      const sliceKey = `${baseKey}|i:${qInset}|c:${qCut}`;
+      const qCuts = cuts.map((c) => Math.round(c * 200)).join(",");
+      const sliceKey = `${baseKey}|i:${qInset}|c:${qCuts}`;
 
       const hit = sliceMemo.get(sliceKey);
       if (hit) return hit;
@@ -85,10 +88,10 @@ function createFloorClipCache(
 
       let clippedBy2to1 = false;
       const preArea = polygonsArea(polys);
-      if (maxCut > 0.02 && polys.length > 0) {
+      if (maxCut > 1e-4 && polys.length > 0) {
         for (let i = 0; i < governingRoads.length; i++) {
           const cut = cuts[i];
-          if (cut <= 0.02) continue;
+          if (cut <= 1e-4) continue;
           const re = governingRoads[i];
           const idx = ((re.edgeIndex % n) + n) % n;
           polys = clipByEdgeHalfPlane(
@@ -369,16 +372,30 @@ function synthesizeConcept(params: {
     ? envelope.highRiseBuildableAreaSqm
     : envelope.groundBuildableAreaSqm;
 
-  // Hard caps for this concept
+  // Hard caps for this concept — strictly enforce BOTH roof deck ceiling AND absolute highest point
+  // (roof deck + mechanical crown <= envelope.maxEnvelopeHeightM) so NO building ever protrudes
+  // above its legal 3D red envelope or 2:1 sky-exposure plane!
+  const maxEnvelopeTopM =
+    envelope.maxEnvelopeHeightM > 0
+      ? Math.min(rules.maxHeightByLawM, envelope.maxEnvelopeHeightM)
+      : rules.maxHeightByLawM;
+
   let gfaCeiling = Math.min(rules.maxFarGfaSqm, rules.maxGfaByRoadCapSqm);
   let heightCeilingDeckM = wantHighRise
     ? Math.min(rules.maxHeightByLawM, 175)
     : effectiveTier === "BOUTIQUE_WALKUP"
       ? 14.9
       : 22.85;
+  let heightCeilingTopM = wantHighRise
+    ? maxEnvelopeTopM
+    : Math.min(
+        maxEnvelopeTopM,
+        effectiveTier === "BOUTIQUE_WALKUP" ? 14.9 + MECHANICAL_CROWN_M : 22.9
+      );
 
   if (forceLowRiseSubThreshold) {
     heightCeilingDeckM = Math.min(heightCeilingDeckM, 22.85);
+    heightCeilingTopM = Math.min(heightCeilingTopM, 22.9);
     gfaCeiling = Math.min(gfaCeiling, 9950);
   }
   if (forceNoEiaCap) {
@@ -386,6 +403,7 @@ function synthesizeConcept(params: {
       gfaCeiling = Math.min(gfaCeiling, 3950);
     } else {
       heightCeilingDeckM = Math.min(heightCeilingDeckM, 22.85);
+      heightCeilingTopM = Math.min(heightCeilingTopM, 22.9);
       gfaCeiling = Math.min(gfaCeiling, 9950);
     }
   }
@@ -468,7 +486,8 @@ function synthesizeConcept(params: {
             : rules.typicalFloorHeightM;
 
       const nextZ = curZ + fHeight;
-      if (nextZ > heightCeilingDeckM + 0.01) break;
+      if (nextZ > heightCeilingDeckM + 1e-4) break;
+      if (Number((nextZ + MECHANICAL_CROWN_M).toFixed(2)) > heightCeilingTopM + 1e-6) break;
 
       // Determine architectural inset for podium vs tower vs stepped terrace
       let extraInset = 0;

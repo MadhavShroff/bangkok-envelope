@@ -18,6 +18,8 @@ import {
   X,
 } from "lucide-react";
 import type { MapInteractionMode } from "@/components/BangkokViewport3D";
+import type { LodMode, LodTier } from "@/engine/lod-system";
+import { LOD_PROFILES } from "@/engine/lod-system";
 
 export interface DockGroupVisibility {
   modes: boolean;
@@ -46,6 +48,8 @@ interface ViewportControlDockProps {
   showInfra: boolean;
   showUndergroundRail: boolean;
   showBmaMapOverlay: boolean;
+  showMetroZoning: boolean;
+  showTerrain: boolean;
   showParcels: boolean;
   showLife: boolean;
   showDraft4: boolean;
@@ -53,6 +57,8 @@ interface ViewportControlDockProps {
   showHandles: boolean;
   mapOpacity: number;
   isTopDown: boolean;
+  activeLodTier: LodTier;
+  lodMode: LodMode;
   telemetryText: string;
   onSetMode: (mode: MapInteractionMode) => void;
   onFinishDrawing: () => void;
@@ -66,6 +72,8 @@ interface ViewportControlDockProps {
   onToggleInfra: () => void;
   onToggleUndergroundRail: () => void;
   onToggleBmaMapOverlay: () => void;
+  onToggleMetroZoning: () => void;
+  onToggleTerrain: () => void;
   onToggleParcels: () => void;
   onToggleLife: () => void;
   onToggleDraft4: () => void;
@@ -75,6 +83,9 @@ interface ViewportControlDockProps {
   onToggleXray: () => void;
   onTogglePitch: () => void;
   onResetCamera: () => void;
+  onChangeLodMode: (mode: LodMode) => void;
+  onFlyMetroOverview: () => void;
+  onSelectMetroDistrict: (district: "taopoon" | "silom" | "asoke" | "bangna") => void;
 }
 
 const CONTROL_LEGEND_ITEMS: Array<{ name: string; group: string; desc: string }> = [
@@ -93,6 +104,10 @@ const CONTROL_LEGEND_ITEMS: Array<{ name: string; group: string; desc: string }>
   { name: "PARCELS", group: "Map", desc: "Toggle official BMA_PARCEL_01 Chanote parcel boundaries." },
   { name: "HANDLES", group: "Edit", desc: "Show draggable corner vertices and + midpoint insert handles." },
   { name: "BMA MAP", group: "Map", desc: "Overlay official BMA CPUD_Basemap_2568 1:1000 city survey tiles aligned in EPSG:3857." },
+  { name: "50-DIST ZONE", group: "Metro", desc: "Toggle all 607 enacted B.E. 2556 zoning polygons across all 50 Bangkok districts (1,568 km²)." },
+  { name: "TERRAIN DEM", group: "Metro", desc: "Toggle 30m AWS Terrarium DEM terrain relief & hillshade across the Chao Phraya basin and outskirts." },
+  { name: "LOD AUTO / L0-L2", group: "LOD", desc: "Unified 3-tier LOD synchronizing Buildings, Terrain, Transit, Zoning & Life across LOD 0 (All Bangkok), LOD 1 (District BMA 2569) & LOD 2 (0-220m Hero Ubershader)." },
+  { name: "ALL BKK / CBD", group: "Metro", desc: "Fly instantly between Greater Bangkok macro skyline, Silom CBD (พ.5-6), Asoke (พ.5-3), Bang Na (ย.7-28), and Tao Poon (พ.3-6)." },
   { name: "DRAFT 4", group: "Policy", desc: "Preview Draft 4th Revision (2026) พ.8-2 upzone (FAR 10:1, OSR 3.5%)." },
   { name: "SAT", group: "Map", desc: "Toggle Esri 0.5m high-resolution aerial satellite imagery." },
   { name: "X-RAY / OPACITY", group: "Subsurface", desc: "Fade the map ground plane (18%–100%) to inspect B1–B3 parking and subterranean tunnels." },
@@ -124,6 +139,8 @@ export function ViewportControlDock({
   showInfra,
   showUndergroundRail,
   showBmaMapOverlay,
+  showMetroZoning,
+  showTerrain,
   showParcels,
   showLife,
   showDraft4,
@@ -131,6 +148,8 @@ export function ViewportControlDock({
   showHandles,
   mapOpacity,
   isTopDown,
+  activeLodTier,
+  lodMode,
   telemetryText,
   onSetMode,
   onFinishDrawing,
@@ -144,6 +163,8 @@ export function ViewportControlDock({
   onToggleInfra,
   onToggleUndergroundRail,
   onToggleBmaMapOverlay,
+  onToggleMetroZoning,
+  onToggleTerrain,
   onToggleParcels,
   onToggleLife,
   onToggleDraft4,
@@ -153,6 +174,9 @@ export function ViewportControlDock({
   onToggleXray,
   onTogglePitch,
   onResetCamera,
+  onChangeLodMode,
+  onFlyMetroOverview,
+  onSelectMetroDistrict,
 }: ViewportControlDockProps) {
   // Default collapsed on <=1680px & mobile so 98%+ of the 3D Bangkok canvas stays unobstructed (Law of Prägnanz)
   const [dockExpanded, setDockExpanded] = useState<boolean>(false);
@@ -190,6 +214,7 @@ export function ViewportControlDock({
   }, [showLegend, showConfig]);
 
   const toggleGroupVis = (key: keyof DockGroupVisibility) => {
+    setDockExpanded(true);
     setGroupVis((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       try {
@@ -215,7 +240,12 @@ export function ViewportControlDock({
     return "h-6 px-1.5 border border-[#0E0E0E]/60 bg-[#FAF9F5] text-[#0E0E0E] font-mono text-[9.5px] font-bold uppercase tracking-tight transition-colors hover:bg-[#E7E5DD] hover:border-[#0E0E0E] cursor-pointer flex items-center justify-center gap-1 truncate";
   };
 
-  const anyGroupVisible = groupVis.modes || groupVis.layers3d || groupVis.subsurface || groupVis.camera;
+  const visibleGroupCount =
+    Number(groupVis.modes) +
+    Number(groupVis.layers3d) +
+    Number(groupVis.subsurface) +
+    Number(groupVis.camera);
+  const anyGroupVisible = visibleGroupCount > 0;
 
   return (
     <>
@@ -236,6 +266,13 @@ export function ViewportControlDock({
           >
             <Layers className="w-3 h-3" />
             <span>TOOLS</span>
+            <span
+              className="px-1 bg-[#0E0E0E] text-[#FAF9F5] text-[8.5px] leading-tight"
+              data-testid="lod-status-pill"
+              title={`Active Unified LOD: ${LOD_PROFILES[activeLodTier].label}`}
+            >
+              L{activeLodTier}
+            </span>
             {dockExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
 
@@ -253,7 +290,11 @@ export function ViewportControlDock({
           <button
             type="button"
             onClick={() => {
-              setShowConfig((v) => !v);
+              const nextOpen = !showConfig;
+              setShowConfig(nextOpen);
+              if (nextOpen) {
+                setDockExpanded(true);
+              }
               setShowLegend(false);
             }}
             data-testid="dock-config-btn"
@@ -284,21 +325,33 @@ export function ViewportControlDock({
         {/* Button Visibility Configurator Popover */}
         {showConfig && (
           <div
-            className="pointer-events-auto w-[238px] border-2 border-[#0E0E0E] bg-[#FAF9F5] p-2.5 shadow-[4px_4px_0px_#0E0E0E] space-y-2"
+            className="pointer-events-auto w-[268px] max-w-full border-2 border-[#0E0E0E] bg-[#FAF9F5] p-2.5 shadow-[4px_4px_0px_#0E0E0E] space-y-2"
             data-testid="dock-config-popover"
           >
-            <div className="flex items-center justify-between border-b border-[#0E0E0E]/30 pb-1">
+            <div className="flex items-center justify-between gap-1.5 border-b border-[#0E0E0E]/30 pb-1">
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider">
                 VISIBLE CONTROL GROUPS
               </span>
-              <button
-                type="button"
-                onClick={() => setShowConfig(false)}
-                className="p-0.5 hover:bg-[#E7E5DD] cursor-pointer"
-                aria-label="Close visibility settings"
-              >
-                <X className="w-3 h-3" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <span
+                  data-testid="dock-vis-count-badge"
+                  className={`px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none border border-[#0E0E0E] ${
+                    visibleGroupCount === 0
+                      ? "bg-[#D92B2B] text-white"
+                      : "bg-[#0E0E0E] text-[#FAF9F5]"
+                  }`}
+                >
+                  {visibleGroupCount}/4 SHOWN
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowConfig(false)}
+                  className="p-0.5 hover:bg-[#E7E5DD] cursor-pointer"
+                  aria-label="Close visibility settings"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
             </div>
             {(
               [
@@ -367,11 +420,19 @@ export function ViewportControlDock({
         )}
 
         {/* UNIFIED COLLAPSIBLE CONTROL DRAWER */}
-        {dockExpanded && anyGroupVisible && (
+        {dockExpanded && (
           <div
             className="pointer-events-auto w-[232px] border-2 border-[#0E0E0E] bg-[#FAF9F5]/95 shadow-[4px_4px_0px_#0E0E0E] divide-y divide-[#0E0E0E]/25"
             data-testid="dock-panel"
           >
+            {!anyGroupVisible && (
+              <div
+                className="p-2.5 font-mono text-[10px] text-[#57554F] leading-snug text-center"
+                data-testid="dock-empty-state"
+              >
+                All control groups hidden — re-check above to show
+              </div>
+            )}
             {/* GROUP 1: INTERACTION MODES */}
             {groupVis.modes && (
               <div className="p-2 space-y-1" data-testid="dock-group-modes">
@@ -539,6 +600,24 @@ export function ViewportControlDock({
                   </button>
                   <button
                     type="button"
+                    onClick={onToggleMetroZoning}
+                    title="Toggle all 607 BMA B.E. 2556 zoning polygons across 50 Bangkok districts"
+                    data-testid="toggle-metro-zoning-btn"
+                    className={chipClass(showMetroZoning)}
+                  >
+                    ZONING
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleTerrain}
+                    title="Toggle 30m AWS Terrarium DEM terrain & Chao Phraya basin relief"
+                    data-testid="toggle-terrain-btn"
+                    className={chipClass(showTerrain)}
+                  >
+                    TERRAIN
+                  </button>
+                  <button
+                    type="button"
                     onClick={onToggleDraft4}
                     title="Toggle Draft 4th Revision (2026) พ.8-2 zoning overlay"
                     data-testid="toggle-draft4-btn"
@@ -554,6 +633,15 @@ export function ViewportControlDock({
                     className={chipClass(showSatellite)}
                   >
                     SAT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onFlyMetroOverview}
+                    title="Zoom out to full Greater Bangkok & outskirts metropolitan 3D skyline (LOD 0)"
+                    data-testid="fly-all-bangkok-btn"
+                    className={chipClass(activeLodTier === 0, "blue")}
+                  >
+                    ALL BKK
                   </button>
                 </div>
                 <div className="flex items-center gap-1.5 pt-0.5">
@@ -585,9 +673,73 @@ export function ViewportControlDock({
               </div>
             )}
 
-            {/* GROUP 4: CAMERA & LIVE STATUS */}
+            {/* GROUP 4: UNIFIED 3-TIER LOD, BANGKOK DISTRICTS & CAMERA */}
             {groupVis.camera && (
               <div className="p-2 space-y-1.5" data-testid="dock-group-camera">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-[#57554F]">
+                    UNIFIED LOD
+                  </span>
+                  <span className="font-mono text-[8.5px] font-bold text-[#0055CC] truncate">
+                    {LOD_PROFILES[activeLodTier].code} · {activeLodTier === 0 ? "METRO" : activeLodTier === 1 ? "DISTRICT" : "HERO"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(["auto", 0, 1, 2] as LodMode[]).map((m) => (
+                    <button
+                      key={String(m)}
+                      type="button"
+                      onClick={() => onChangeLodMode(m)}
+                      data-testid={`lod-mode-${m}`}
+                      title={
+                        m === "auto"
+                          ? "Automatic zoom-driven 3-tier LOD across all 5 asset classes"
+                          : `Lock all 5 asset classes to ${LOD_PROFILES[m].label}`
+                      }
+                      className={chipClass(lodMode === m, m === "auto" ? "ink" : "blue")}
+                    >
+                      {m === "auto" ? "AUTO" : `L${m}`}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelectMetroDistrict("taopoon")}
+                    data-testid="jump-taopoon-btn"
+                    className={chipClass(false)}
+                    title="Jump to Tao Poon พ.3-6 Hero Parcel"
+                  >
+                    TAOPN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectMetroDistrict("silom")}
+                    data-testid="jump-silom-btn"
+                    className={chipClass(false)}
+                    title="Jump to Silom / Chong Nonsi CBD (พ.5-6 FAR 10:1)"
+                  >
+                    SILOM
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectMetroDistrict("asoke")}
+                    data-testid="jump-asoke-btn"
+                    className={chipClass(false)}
+                    title="Jump to Asoke / Sukhumvit CBD (พ.5-3 FAR 10:1)"
+                  >
+                    ASOKE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectMetroDistrict("bangna")}
+                    data-testid="jump-bangna-btn"
+                    className={chipClass(false)}
+                    title="Jump to Bang Na Outer Corridor (ย.7-28 FAR 5:1)"
+                  >
+                    BANGNA
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-1">
                   <button
                     type="button"
@@ -602,7 +754,7 @@ export function ViewportControlDock({
                   <button
                     type="button"
                     onClick={onResetCamera}
-                    title="Re-center 3D camera on the active Chanote parcel"
+                    title="Re-center 3D camera on the active site"
                     data-testid="reset-camera-btn"
                     className={chipClass(false)}
                   >

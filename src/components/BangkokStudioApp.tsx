@@ -10,8 +10,9 @@ import type {
   ParcelMeta,
   PlotInput,
   RuleToggles,
+  ZoneCode,
 } from "@/engine/types";
-import { PRESET_PLOTS } from "@/engine/presets";
+import { METROPOLITAN_BANGKOK_SITES, PRESET_PLOTS } from "@/engine/presets";
 import { runFeasibilityHybridOpt } from "@/engine/pipelines";
 import { BangkokViewport3D } from "@/components/BangkokViewport3D";
 import { IsolatedTurntable3D } from "@/components/IsolatedTurntable3D";
@@ -124,6 +125,21 @@ export function BangkokStudioApp() {
     []
   );
 
+  const handleSelectMetroDistrict = useCallback((districtKey: "taopoon" | "silom" | "asoke" | "bangna") => {
+    setIsDrawing(false);
+    setIsDraggingVertex(false);
+    const target =
+      districtKey === "taopoon"
+        ? PRESET_PLOTS[0]
+        : districtKey === "silom"
+          ? METROPOLITAN_BANGKOK_SITES[0]
+          : districtKey === "asoke"
+            ? METROPOLITAN_BANGKOK_SITES[1]
+            : METROPOLITAN_BANGKOK_SITES[2];
+    setPlot((prev) => ({ ...target, draft4Preview: districtKey === "taopoon" ? prev.draft4Preview : false }));
+    setActiveConceptIndex(0);
+  }, []);
+
   const handleUpdatePolygon = useCallback(
     (
       newRing: LngLat[],
@@ -131,6 +147,7 @@ export function BangkokStudioApp() {
         isDragging?: boolean;
         autoSnapRoad?: { edgeIndex: number; roadWidthM: number; roadName: string };
         transitDistanceM?: number;
+        detectedZone?: { zoneCode: ZoneCode; subzone: string };
       }
     ) => {
       setIsDraggingVertex(Boolean(opts?.isDragging));
@@ -152,7 +169,13 @@ export function BangkokStudioApp() {
         return {
           ...prev,
           id: opts?.autoSnapRoad ? `custom-${Date.now()}` : prev.id,
-          name: opts?.autoSnapRoad ? "Custom Drawn Plot" : prev.name,
+          name: opts?.autoSnapRoad
+            ? opts.detectedZone
+              ? `Custom Bangkok Plot (${opts.detectedZone.subzone})`
+              : "Custom Drawn Plot"
+            : prev.name,
+          zoneCode: opts?.detectedZone?.zoneCode ?? prev.zoneCode,
+          subzone: opts?.detectedZone?.subzone ?? prev.subzone,
           parcelMeta: opts?.autoSnapRoad ? undefined : prev.parcelMeta,
           polygonLngLat: newRing,
           roadEdges: nextRoads,
@@ -256,8 +279,8 @@ export function BangkokStudioApp() {
             </h1>
             <p className="font-mono text-[11px] font-bold text-[#57554F] uppercase tracking-wider mt-0.5 hidden lg:block">
               {plot.draft4Preview
-                ? "DRAFT 4 PREVIEW (พ.8-2 · FAR 10:1 · OSR 3.5%) · TAO POON UTM 47N"
-                : "ENACTED B.E. 2556 ZONE พ.3-6 (FAR 7:1 · OSR 4.5%) · TAO POON UTM 47N"}
+                ? "DRAFT 4 PREVIEW (พ.8-2 · FAR 10:1 · OSR 3.5%) · METROPOLITAN BANGKOK UTM 47N"
+                : `ENACTED B.E. 2556 ZONE ${result.rules.subzone} (FAR ${result.rules.baseFar}:1 · OSR ${result.rules.osrPct}%) · ALL-BANGKOK 3D LOD`}
             </p>
           </div>
         </div>
@@ -350,20 +373,8 @@ export function BangkokStudioApp() {
                   : "hidden lg:flex lg:flex-1 lg:min-h-0 relative"
               }
             >
-              {isIsolated3D ? (
-                <IsolatedTurntable3D
-                  result={result}
-                  activeConcept={activeConcept}
-                  activeConceptIndex={activeConceptIndex}
-                  palette={palette}
-                  hourOfDay={hourOfDay}
-                  showFoliage={showFoliage}
-                  onChangePalette={setPalette}
-                  onChangeHour={setHourOfDay}
-                  onToggleFoliage={() => setShowFoliage((v) => !v)}
-                  onExitTurntable={() => setIsIsolated3D(false)}
-                />
-              ) : (
+              {/* Keep 3D City Map mounted when Isolated 3D is open so returning is instant (0ms, zero WebGL reload!) */}
+              <div className={isIsolated3D ? "hidden" : "flex-1 min-h-0 flex relative"}>
                 <BangkokViewport3D
                   plot={plot}
                   result={result}
@@ -377,8 +388,23 @@ export function BangkokStudioApp() {
                   onToggleDrawing={setIsDrawing}
                   onToggleDraft4={handleToggleDraft4}
                   onEnterTurntable={() => setIsIsolated3D(true)}
+                  onSelectMetroDistrict={handleSelectMetroDistrict}
                   onSelectOfficialParcel={handleSelectOfficialParcel}
                   onUpdatePolygon={handleUpdatePolygon}
+                />
+              </div>
+              {isIsolated3D && (
+                <IsolatedTurntable3D
+                  result={result}
+                  activeConcept={activeConcept}
+                  activeConceptIndex={activeConceptIndex}
+                  palette={palette}
+                  hourOfDay={hourOfDay}
+                  showFoliage={showFoliage}
+                  onChangePalette={setPalette}
+                  onChangeHour={setHourOfDay}
+                  onToggleFoliage={() => setShowFoliage((v) => !v)}
+                  onExitTurntable={() => setIsIsolated3D(false)}
                 />
               )}
             </div>

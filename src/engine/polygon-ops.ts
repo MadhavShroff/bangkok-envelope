@@ -10,6 +10,7 @@ import {
   anchoredUtmToLngLat,
   edgeInwardNormal,
   lngLatToAnchoredUtm,
+  pointToSegmentDistance,
   polygonArea,
   signedArea,
 } from "./geo";
@@ -63,6 +64,85 @@ export function isConvexCCW(ring: Vec2[]): boolean {
     if (cross < -1e-6) return false;
   }
   return true;
+}
+
+/**
+ * Computes the strictly convex CCW hull of a 2D point set via Andrew's monotone chain
+ * in O(N log N). Strictly removes duplicate points, concave interior vertices, and
+ * collinear interior boundary points. Returns [] for degenerate (< 3 non-collinear) inputs.
+ */
+export function convexHullCCW(pts: Vec2[]): Vec2[] {
+  const finite: Vec2[] = [];
+  for (const p of pts) {
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+      finite.push([p[0], p[1]]);
+    }
+  }
+  if (finite.length < 3) return [];
+
+  finite.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+
+  const unique: Vec2[] = [finite[0]];
+  for (let i = 1; i < finite.length; i++) {
+    const prev = unique[unique.length - 1];
+    const cur = finite[i];
+    if (Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > 1e-7) {
+      unique.push(cur);
+    }
+  }
+  if (unique.length < 3) return [];
+
+  // Scale-aware non-strict-left test: pops right turns AND collinear points (sin(theta) <= 1e-6)
+  const isRightOrCollinear = (o: Vec2, a: Vec2, b: Vec2): boolean => {
+    const ux = a[0] - o[0];
+    const uy = a[1] - o[1];
+    const vx = b[0] - a[0];
+    const vy = b[1] - a[1];
+    const cross = ux * vy - uy * vx;
+    const lenProd = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    const tol = Math.max(1e-9, 1e-6 * lenProd);
+    return cross <= tol;
+  };
+
+  const lower: Vec2[] = [];
+  for (const p of unique) {
+    while (lower.length >= 2 && isRightOrCollinear(lower[lower.length - 2], lower[lower.length - 1], p)) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+
+  const upper: Vec2[] = [];
+  for (let i = unique.length - 1; i >= 0; i--) {
+    const p = unique[i];
+    while (upper.length >= 2 && isRightOrCollinear(upper[upper.length - 2], upper[upper.length - 1], p)) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+
+  lower.pop();
+  upper.pop();
+  const hull = [...lower, ...upper];
+
+  // Final wrap-around collinearity pruning to guarantee strictly positive left turn at every corner
+  let pruned = true;
+  while (pruned && hull.length >= 3) {
+    pruned = false;
+    for (let i = 0; i < hull.length; i++) {
+      const prev = hull[(i - 1 + hull.length) % hull.length];
+      const cur = hull[i];
+      const next = hull[(i + 1) % hull.length];
+      if (isRightOrCollinear(prev, cur, next)) {
+        hull.splice(i, 1);
+        pruned = true;
+        break;
+      }
+    }
+  }
+
+  if (hull.length < 3 || signedArea(hull) <= 1e-6) return [];
+  return hull;
 }
 
 /**
@@ -482,41 +562,79 @@ export function sanitizeInputPolygonCCW(rawRing: Vec2[]): {
 }
 
 /**
- * Multi-Parcel Chanote Assembly: Unions two adjacent WGS 84 parcel polygons
- * cleanly in Anchored UTM 47N (with 0.35m snap tolerance for BMA digitization seams).
- * Returns null if parcels are disjoint (not adjacent).
+ * Exact bug-free outward offset for a CCW polygon using circumscribed Euclidean edge strips
+ * unioned with the base polygon (completely avoids clipper2-js's buggy ClipperOffset).
+ */
+function outsetPolygon(ringCCW: Vec2[], expandM: number): Vec2[][] {
+  if (ringCCW.length < 3 || expandM <= 1e-4) return [ringCCW];
+  const shapes = new Paths64();
+  shapes.push(toPath64(ringCCW));
+  for (let i = 0; i < ringCCW.length; i++) {
+    const strip = buildEdgeExclusionStrip(ringCCW[i], ringCCW[(i + 1) % ringCCW.length], expandM);
+    if (strip.length >= 3) shapes.push(toPath64(strip));
+  }
+  const unioned = Clipper.Union(shapes, new Paths64(), FillRule.NonZero);
+  const simplified = Clipper.simplifyPaths(unioned, 0.04 * SCALE);
+  return fromPaths64(simplified);
+}
+
+/**
+ * Multi-Parcel Chanote Assembly: Unions two adjacent or overlapping WGS 84 parcel polygons
+ * cleanly in Anchored UTM 47N (bridging up to 2.0m BMA survey seams) into a single clean
+ * non-self-intersecting outer CCW polygon with zero internal shared edges.
+ * Returns null if parcels are disjoint (> 2.0m apart).
  */
 export function unionParcelsLngLat(ringA: LngLat[], ringB: LngLat[]): LngLat[] | null {
   if (ringA.length < 3 || ringB.length < 3) return null;
-  let aUtm = ringA.map((p) => lngLatToAnchoredUtm(p));
-  let bUtm = ringB.map((p) => lngLatToAnchoredUtm(p));
-  if (signedArea(aUtm) < 0) aUtm = aUtm.reverse();
-  if (signedArea(bUtm) < 0) bUtm = bUtm.reverse();
+  const sanA = sanitizeInputPolygonCCW(ringA.map((p) => lngLatToAnchoredUtm(p)));
+  const sanB = sanitizeInputPolygonCCW(ringB.map((p) => lngLatToAnchoredUtm(p)));
+  const aUtm = sanA.ring;
+  const bUtm = sanB.ring;
+  if (aUtm.length < 3 || bUtm.length < 3) return null;
 
-  // First try exact union
-  let merged = fromPaths64(Clipper.Union(toPaths64([aUtm]), toPaths64([bUtm]), FillRule.NonZero));
+  // First try exact Clipper2 union (fromPaths64 retains only CCW outer shells, dropping any inner holes)
+  const rawUnion = Clipper.Union(toPaths64([aUtm]), toPaths64([bUtm]), FillRule.NonZero);
+  let merged = fromPaths64(Clipper.simplifyPaths(rawUnion, 0.04 * SCALE));
   if (merged.length !== 1) {
-    // Check if vertices are within 1.2m (common 1:1000 cadastral survey gap); bridge via tiny exact outset + inset
+    // Check true boundary-to-boundary distance (handles T-junctions where a vertex meets a mid-edge!)
     let minD = Infinity;
     for (const pa of aUtm) {
-      for (const pb of bUtm) {
-        const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
+      for (let j = 0; j < bUtm.length; j++) {
+        const d = pointToSegmentDistance(pa, bUtm[j], bUtm[(j + 1) % bUtm.length]);
+        if (d < minD) minD = d;
+      }
+    }
+    for (const pb of bUtm) {
+      for (let i = 0; i < aUtm.length; i++) {
+        const d = pointToSegmentDistance(pb, aUtm[i], aUtm[(i + 1) % aUtm.length]);
         if (d < minD) minD = d;
       }
     }
     if (minD > 2.0) return null; // Truly non-adjacent parcels
-    const aExp = offsetPolygons([aUtm], 0.45);
-    const bExp = offsetPolygons([bUtm], 0.45);
-    const uExp = fromPaths64(Clipper.Union(toPaths64(aExp), toPaths64(bExp), FillRule.NonZero));
+
+    const bridgeM = Math.min(1.2, Math.max(0.45, minD * 0.65));
+    const aExp = outsetPolygon(aUtm, bridgeM);
+    const bExp = outsetPolygon(bUtm, bridgeM);
+    const uExp = fromPaths64(
+      Clipper.simplifyPaths(
+        Clipper.Union(toPaths64(aExp), toPaths64(bExp), FillRule.NonZero),
+        0.04 * SCALE
+      )
+    );
     if (uExp.length !== 1) return null;
-    merged = offsetPolygons(uExp, -0.45);
+    merged = offsetPolygons(uExp, -bridgeM);
     if (merged.length !== 1) merged = uExp;
   }
 
-  const outUtm = merged[0];
+  // Guarantee a single clean non-self-intersecting outer polygon with no collinear/duplicate vertices
+  const sanitized = sanitizeInputPolygonCCW(merged[0]);
+  let outUtm = sanitized.ring;
   if (outUtm.length < 3) return null;
-  const simp = outUtm.length > 36 ? simplifyRingRDP(outUtm, 0.25) : outUtm;
-  return simp.map((p) => {
+  if (outUtm.length > 36) {
+    outUtm = simplifyRingRDP(outUtm, 0.25);
+    if (signedArea(outUtm) < 0) outUtm = [...outUtm].reverse();
+  }
+  return outUtm.map((p) => {
     const ll = anchoredUtmToLngLat(p);
     return [Number(ll[0].toFixed(6)), Number(ll[1].toFixed(6))] as LngLat;
   });

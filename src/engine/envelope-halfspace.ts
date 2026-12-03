@@ -8,7 +8,7 @@ import type {
   Vec3,
 } from "./types";
 import { edgeInwardNormal, polygonsArea } from "./geo";
-import { applyPerEdgeSetbacks } from "./polygon-ops";
+import { applyPerEdgeSetbacks, convexHullCCW } from "./polygon-ops";
 
 const EPS = 1e-5;
 
@@ -203,6 +203,8 @@ function clipConvexPolyhedronByPlane(
 
   const newFaces: PolyhedronFace[] = [];
   const capPoints: Vec3[] = [];
+  const planeNormal = normalize3([nx, ny, nz]);
+  let hasCoplanarFace = false;
 
   for (const face of faces) {
     const verts = face.verts;
@@ -212,14 +214,23 @@ function clipConvexPolyhedronByPlane(
     const dists = verts.map(evalPt);
     let allOut = true;
     let allIn = true;
+    let allOnPlane = true;
     for (const s of dists) {
       if (s <= EPS) allOut = false;
       if (s > EPS) allIn = false;
+      if (Math.abs(s) > EPS) allOnPlane = false;
     }
 
     if (allOut) continue;
     if (allIn) {
       newFaces.push(face);
+      if (allOnPlane && dot3(face.normal, planeNormal) > 0.999) {
+        hasCoplanarFace = true;
+      } else {
+        for (let i = 0; i < m; i++) {
+          if (Math.abs(dists[i]) <= EPS) capPoints.push(verts[i]);
+        }
+      }
       continue;
     }
 
@@ -264,7 +275,7 @@ function clipConvexPolyhedronByPlane(
   }
 
   // Construct cap face on the cutting plane (outward normal = [nx, ny, nz])
-  if (capPoints.length >= 3) {
+  if (!hasCoplanarFace && capPoints.length >= 3) {
     const uniqueCap: Vec3[] = [];
     for (const p of capPoints) {
       if (!uniqueCap.some((q) => samePoint3(p, q, 1e-3))) {
@@ -283,7 +294,7 @@ function clipConvexPolyhedronByPlane(
       c[1] /= uniqueCap.length;
       c[2] /= uniqueCap.length;
 
-      const n = normalize3([nx, ny, nz]);
+      const n = planeNormal;
       const up: Vec3 = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
       const u = normalize3(cross3(up, n));
       const v = cross3(n, u);
@@ -296,7 +307,18 @@ function clipConvexPolyhedronByPlane(
         return angA - angB;
       });
 
-      newFaces.push({ verts: uniqueCap, normal: n });
+      // Compute exact cap polygon area; skip degenerate grazing slices
+      let capArea = 0;
+      for (let k = 1; k < uniqueCap.length - 1; k++) {
+        const cr = cross3(
+          sub3(uniqueCap[k], uniqueCap[0]),
+          sub3(uniqueCap[k + 1], uniqueCap[0])
+        );
+        capArea += 0.5 * Math.hypot(cr[0], cr[1], cr[2]);
+      }
+      if (capArea > 1e-4) {
+        newFaces.push({ verts: uniqueCap, normal: n });
+      }
     }
   }
 
@@ -377,7 +399,7 @@ function buildSkyPlaneVisualQuads(
   const governing = input.roadEdges.filter((re) => re.roadWidthM >= maxW - 0.1);
   const verts: number[] = [];
 
-  const visualH = Math.min(Math.max(maxH + 8, 45), 160);
+  const visualH = Math.min(Math.max(maxH + 8, 45), 210);
   for (const re of governing) {
     const idx = ((re.edgeIndex % n) + n) % n;
     const a = plotLocalCCW[idx];
@@ -425,9 +447,14 @@ function buildSkyPlaneVisualQuads(
 }
 
 /**
- * Computes the complete analytical 3D allowable building envelope for Zone พ.4.
- * Uses Hertel-Mehlhorn convex decomposition + exact 3D half-space clipping,
- * extracting crisp exterior architectural edges (skipping internal decomposition seams).
+ * Computes the complete analytical 3D allowable building envelope for Bangkok zoning.
+ * Unifies the setback-valid envelope footprint(s) into a single strictly convex CCW hull
+ * (`convexHullCCW`) and clips ONE convex 3D prism by the exact statutory half-space planes
+ * (flat height ceiling + MR 55 Cl. 44–46 2:1 sky-exposure planes).
+ *
+ * Because a convex polyhedron clipped by half-spaces remains strictly convex, every rendered
+ * face is exterior and every ridge edge (>= 15° dihedral) is a true exterior silhouette:
+ * ZERO internal diagonal seams, ZERO overlapping sub-cells, and ZERO double-opacity walls.
  */
 export function computeAnalyticalEnvelope(
   input: PlotInput,
@@ -435,7 +462,7 @@ export function computeAnalyticalEnvelope(
   rules: RuleEvaluation,
   options: { mergeConvex?: boolean } = {}
 ): EnvelopeMeshData {
-  const mergeConvex = options.mergeConvex ?? true;
+  void options.mergeConvex;
   const n = plotLocalCCW.length;
 
   // Build per-edge ground setbacks for low/mid-rise (<23m)
@@ -465,49 +492,42 @@ export function computeAnalyticalEnvelope(
     : [];
   const highRiseBuildableAreaSqm = polygonsArea(highRiseBuildablePolygons);
 
-  // Choose primary envelope footprint & ceiling height:
-  // If high-rise is allowed AND 6m perimeter still leaves >= 120 sqm buildable footprint,
-  // build a crisp 2-tier legal envelope:
-  //   - Low-rise podium zone: 0 .. 22.9m (only if user wants to see low-rise option, or unified high-rise 0..H_max!)
-  // Actually: in Thai law, if a building IS >= 23m, MR 33 Cl. 4 requires 6m all-around from z=0 (and basement)!
-  // So the high-rise allowable envelope sits strictly on the 6m inset footprint from z=0 to H_max,
-  // while if high-rise is blocked (or 6m inset collapses), the allowable envelope sits on the low-rise footprint from z=0 to 22.9m!
+  // Align high-rise envelope viability with concept-generator.ts classifyBreakpoint:
+  // If high-rise is allowed AND 6m fire perimeter retains >= 180 sqm and >= 20% of plot area,
+  // build the high-rise legal envelope (0 .. maxHeightByLawM clipped by 2:1 plane).
+  // Otherwise, build the <23m low-rise legal envelope on groundBuildablePolygons (0 .. 22.9m).
   const useHighRiseEnvelope =
-    rules.highRiseAllowed && highRiseBuildableAreaSqm >= 120;
+    rules.highRiseAllowed &&
+    highRiseBuildableAreaSqm >= 180 &&
+    highRiseBuildableAreaSqm >= rules.plotAreaSqm * 0.2;
 
   const activePolys = useHighRiseEnvelope
     ? highRiseBuildablePolygons
     : groundBuildablePolygons;
-  const activeArea = useHighRiseEnvelope
-    ? highRiseBuildableAreaSqm
-    : groundBuildableAreaSqm;
 
-  // Compute monotonic vertical envelope ceiling based on plot area (NOT activeArea),
-  // so relaxing setbacks ALWAYS monotonically expands allowable 3D envelope volume!
-  const plotRefHeight =
-    rules.plotAreaSqm > 10
-      ? Math.min(
-          165,
-          Math.max(
-            48,
-            (Math.min(rules.maxFarGfaSqm, rules.maxGfaByRoadCapSqm) /
-              Math.max(rules.plotAreaSqm * 0.36, 50)) *
-              rules.typicalFloorHeightM
-          )
-        )
-      : 22.9;
+  // True statutory vertical ceiling (MR 33 Cl. 2 / MR 55 Cl. 44-46) without artificial heuristic truncation:
+  // - High-rise plots are bounded by `rules.maxHeightByLawM` and cleanly sliced by the 63.43° 2:1 plane.
+  // - Low-rise plots are strictly capped at 22.9m (sub-23m threshold) and sliced by the 2:1 plane.
   const envelopeZMax = useHighRiseEnvelope
-    ? Math.min(rules.maxHeightByLawM, plotRefHeight)
+    ? rules.maxHeightByLawM
     : Math.min(rules.maxHeightByLawM, 22.9);
 
   const planes = buildBangkokSkyPlanes(input, plotLocalCCW, rules, envelopeZMax);
+
+  // Merge all setback-valid footprint vertices into STRICTLY ONE convex CCW outer boundary
+  // so there are ZERO internal diagonal partition lines and ZERO overlapping sub-prisms.
+  const allActivePts: Vec2[] = [];
+  for (const ring of activePolys) {
+    for (const pt of ring) allActivePts.push(pt);
+  }
+  const unifiedHull = convexHullCCW(allActivePts);
 
   const posList: number[] = [];
   const normList: number[] = [];
   let volumeM3 = 0;
   let maxEnvelopeHeightM = 0;
 
-  // Edge map to strip internal coplanar decomposition diagonals and keep ONLY true crease edges
+  // Edge map collects boundary edges of the single clipped convex polyhedron
   const quant = (v: number) => Math.round(v * 200); // 5 mm tolerance
   const ptKey = (v: Vec3) => `${quant(v[0])},${quant(v[1])},${quant(v[2])}`;
   const edgeMap = new Map<
@@ -515,70 +535,64 @@ export function computeAnalyticalEnvelope(
     { a: Vec3; b: Vec3; normals: Vec3[] }
   >();
 
-  for (const ring of activePolys) {
-    const convexPieces = decomposeToConvex2D(ring, mergeConvex);
-    for (const piece of convexPieces) {
-      let faces = buildConvexPrism(piece, 0, envelopeZMax);
-      for (const plane of planes) {
-        faces = clipConvexPolyhedronByPlane(faces, plane);
-        if (faces.length === 0) break;
+  if (unifiedHull.length >= 3) {
+    let faces = buildConvexPrism(unifiedHull, 0, envelopeZMax);
+    for (const plane of planes) {
+      faces = clipConvexPolyhedronByPlane(faces, plane);
+      if (faces.length === 0) break;
+    }
+
+    for (const f of faces) {
+      const verts = f.verts;
+      const nrm = f.normal;
+      // Fan triangulation of strictly convex 3D face (CCW outward winding)
+      for (let k = 1; k < verts.length - 1; k++) {
+        const v0 = verts[0];
+        const v1 = verts[k];
+        const v2 = verts[k + 1];
+        posList.push(...v0, ...v1, ...v2);
+        normList.push(...nrm, ...nrm, ...nrm);
+        // Signed tetrahedron volume
+        volumeM3 += dot3(v0, cross3(v1, v2)) / 6;
       }
-      if (faces.length === 0) continue;
+      for (let k = 0; k < verts.length; k++) {
+        const a = verts[k];
+        const b = verts[(k + 1) % verts.length];
+        if (a[2] > maxEnvelopeHeightM) maxEnvelopeHeightM = a[2];
+        if (b[2] > maxEnvelopeHeightM) maxEnvelopeHeightM = b[2];
 
-      for (const f of faces) {
-        const verts = f.verts;
-        const nrm = f.normal;
-        // Fan triangulation of convex 3D face
-        for (let k = 1; k < verts.length - 1; k++) {
-          const v0 = verts[0];
-          const v1 = verts[k];
-          const v2 = verts[k + 1];
-          posList.push(...v0, ...v1, ...v2);
-          normList.push(...nrm, ...nrm, ...nrm);
-          // Signed tetrahedron volume
-          volumeM3 += dot3(v0, cross3(v1, v2)) / 6;
-        }
-        for (let k = 0; k < verts.length; k++) {
-          const a = verts[k];
-          const b = verts[(k + 1) % verts.length];
-          if (a[2] > maxEnvelopeHeightM) maxEnvelopeHeightM = a[2];
-          if (b[2] > maxEnvelopeHeightM) maxEnvelopeHeightM = b[2];
-
-          const ka = ptKey(a);
-          const kb = ptKey(b);
-          if (ka === kb) continue;
-          const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-          const existing = edgeMap.get(ek);
-          if (existing) {
-            existing.normals.push(nrm);
-          } else {
-            edgeMap.set(ek, { a, b, normals: [nrm] });
-          }
+        const ka = ptKey(a);
+        const kb = ptKey(b);
+        if (ka === kb) continue;
+        const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+        const existing = edgeMap.get(ek);
+        if (existing) {
+          existing.normals.push(nrm);
+        } else {
+          edgeMap.set(ek, { a, b, normals: [nrm] });
         }
       }
     }
   }
 
-  // Extract only silhouette / architectural crease edges (dihedral > 14 deg)
+  // Extract strictly exterior architectural crease edges (dihedral >= 15 deg)
   const edgeList: number[] = [];
-  const cosThresh = Math.cos((14 * Math.PI) / 180);
+  const cosThresh = Math.cos((15 * Math.PI) / 180);
   for (const entry of edgeMap.values()) {
     const ns = entry.normals;
     if (ns.length === 1) {
       edgeList.push(...entry.a, ...entry.b);
     } else if (ns.length === 2) {
-      // If two faces meet at a real angle (and aren't opposing internal walls of adjacent prisms)
       const d = dot3(ns[0], ns[1]);
-      if (d < cosThresh && d > -0.98) {
+      if (d <= cosThresh && d > -0.98) {
         edgeList.push(...entry.a, ...entry.b);
       }
     } else {
-      // Multi-face junction: check if any non-opposite pair forms a sharp crease
       let sharp = false;
       for (let i = 0; i < ns.length && !sharp; i++) {
         for (let j = i + 1; j < ns.length; j++) {
           const d = dot3(ns[i], ns[j]);
-          if (d < cosThresh && d > -0.98) {
+          if (d <= cosThresh && d > -0.98) {
             sharp = true;
             break;
           }

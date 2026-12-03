@@ -61,11 +61,11 @@ export function prepareLocalPlot(input: PlotInput) {
   ]);
   const n = Math.max(1, plotLocal.length);
 
-  // Check extreme geographic / scale bounds
-  const distFromTaoPoonM = Math.hypot(plotCenterLocal[0], plotCenterLocal[1]);
-  if (distFromTaoPoonM > 1400) {
+  // Check Greater Bangkok metropolitan geographic bounds (50 BMA districts + outskirts)
+  const [oLng, oLat] = originLngLat;
+  if (oLng < 100.25 || oLng > 101.05 || oLat < 13.4 || oLat > 14.05) {
     siteWarnings.push(
-      `Plot sits ${Math.round(distFromTaoPoonM)}m outside Zone พ.3-6 Tao Poon verified GIS window — showing provisional พ.3-6 rules.`
+      `Plot sits outside Greater Bangkok (100.25–101.05°E, 13.40–14.05°N) — applying Bangkok B.E. 2556 rules provisionally.`
     );
   }
   const plotAreaEst = polygonsArea([plotLocal]);

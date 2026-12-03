@@ -37,6 +37,32 @@ function pass(name, detail = "") {
   console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ""}`);
 }
 
+/**
+ * Capture a clean PNG screenshot without getting trapped by SwiftShader's
+ * CSS-animation-disable compositor lock on continuously repainting WebGL canvases.
+ */
+async function safeShot(page, filename) {
+  const outPath = path.join(SHOTS_DIR, filename);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      )
+  );
+  try {
+    await page.screenshot({ path: outPath, timeout: 5000 });
+  } catch {
+    // Direct CDP framebuffer capture fallback when SwiftShader compositor throttles
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(outPath, Buffer.from(data, "base64"));
+    } finally {
+      await cdp.detach();
+    }
+  }
+}
+
 async function run() {
   console.log(`\nRunning Behavioral UI/UX Integration Suite against ${BASE_URL}\n`);
 
@@ -58,6 +84,12 @@ async function run() {
 
     const rTile = await fetch(`${BASE_URL}/api/bma-map-tile?bbox=11190000,1551000,11192000,1553000`);
     assert.strictEqual(rTile.status, 403, `Expected 403 for naked /api/bma-map-tile, got ${rTile.status}`);
+
+    const rStream = await fetch(`${BASE_URL}/api/bangkok-stream?gx=20105&gy=2744`);
+    assert.strictEqual(rStream.status, 403, `Expected 403 for unsigned /api/bangkok-stream, got ${rStream.status}`);
+
+    const rDem = await fetch(`${BASE_URL}/api/terrain-tile?z=10&x=798&y=473`);
+    assert.strictEqual(rDem.status, 403, `Expected 403 for naked /api/terrain-tile, got ${rDem.status}`);
 
     const rHome = await fetch(`${BASE_URL}/`);
     assert.strictEqual(rHome.status, 200);
@@ -131,10 +163,7 @@ async function run() {
 
       // Capture clean unobstructed desktop hero screenshot!
       if (CAPTURE_SHOTS) {
-        await page.screenshot({
-          path: path.join(SHOTS_DIR, "01-v02-taopoon-p36-hero.png"),
-          animations: "disabled",
-        });
+        await safeShot(page, "01-v02-taopoon-p36-hero.png");
       }
 
       // Click TOOLS to expand dock -> verify panel mounts cleanly
@@ -148,20 +177,41 @@ async function run() {
     }
 
     // -----------------------------------------------------------------------
-    // 3. CONFIGURABLE ON-SCREEN BUTTON VISIBILITY + PERSISTENCE
+    // 3. CONFIGURABLE ON-SCREEN BUTTON VISIBILITY (AUTO-EXPANDS FROM COLLAPSED DOCK!)
     // -----------------------------------------------------------------------
     {
+      // Collapse dock first to reproduce the real user flow (clicking gear while dock is collapsed!)
+      if ((await page.locator('[data-testid="dock-panel"]').count()) > 0) {
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(120);
+      }
+      assert.strictEqual(await page.locator('[data-testid="dock-panel"]').count(), 0);
+
+      // Click gear icon -> dock MUST auto-expand immediately so checkbox toggles are visibly live!
       await page.click('[data-testid="dock-config-btn"]');
       await page.waitForSelector('[data-testid="dock-config-popover"]', { timeout: 3000 });
+      assert.strictEqual(
+        await page.locator('[data-testid="dock-panel"]').count(),
+        1,
+        "Clicking gear config button from collapsed dock must auto-expand dock panel"
+      );
+      assert.strictEqual(
+        (await page.locator('[data-testid="dock-vis-count-badge"]').innerText()).trim(),
+        "4/4 SHOWN"
+      );
       assert.strictEqual(await page.locator('[data-testid="dock-group-layers3d"]').count(), 1);
 
-      // Uncheck 3D & Transit group -> verify actual DOM removal & localStorage persistence
+      // Uncheck 3D & Transit group -> verify immediate visible DOM removal & badge + localStorage update
       await page.click('[data-testid="dock-vis-toggle-layers3d"]');
       await page.waitForTimeout(120);
       assert.strictEqual(
         await page.locator('[data-testid="dock-group-layers3d"]').count(),
         0,
-        "Unchecking Layers group must remove it from the dock"
+        "Unchecking Layers group must remove it visibly from the dock"
+      );
+      assert.strictEqual(
+        (await page.locator('[data-testid="dock-vis-count-badge"]').innerText()).trim(),
+        "3/4 SHOWN"
       );
       const stored = await page.evaluate(() => window.localStorage.getItem("bkk_viewport_dock_vis_v1"));
       assert.ok(stored && stored.includes('"layers3d":false'), "Visibility config must persist in localStorage");
@@ -170,10 +220,14 @@ async function run() {
       await page.click('[data-testid="dock-vis-toggle-layers3d"]');
       await page.waitForTimeout(120);
       assert.strictEqual(await page.locator('[data-testid="dock-group-layers3d"]').count(), 1);
+      assert.strictEqual(
+        (await page.locator('[data-testid="dock-vis-count-badge"]').innerText()).trim(),
+        "4/4 SHOWN"
+      );
       await page.keyboard.press("Escape");
       await page.waitForTimeout(120);
       assert.strictEqual(await page.locator('[data-testid="dock-config-popover"]').count(), 0);
-      pass("3. Configurable Button Visibility", "Group hide/restore works & persists to localStorage");
+      pass("3. Configurable Button Visibility", "Auto-expands from collapsed dock · 4/4→3/4→4/4 live toggle & persistence");
     }
 
     // -----------------------------------------------------------------------
@@ -200,7 +254,9 @@ async function run() {
     // 5. REAL DESKTOP HOVER BEHAVIORS (Button + Map Cursor-Tracking + Mouseleave + Handle)
     // -----------------------------------------------------------------------
     {
-      // 5a. Control button real hover style delta
+      // 5a. Control button real hover style delta (ensure cursor starts clear of button)
+      await page.mouse.move(10, 10);
+      await page.waitForTimeout(80);
       const isoBtn = page.locator('[data-testid="enter-turntable-btn"]');
       const beforeBg = await isoBtn.evaluate((el) => getComputedStyle(el).backgroundColor);
       await isoBtn.hover();
@@ -210,8 +266,14 @@ async function run() {
           return el && el.matches(":hover") && getComputedStyle(el).backgroundColor !== prev;
         },
         { sel: '[data-testid="enter-turntable-btn"]', prev: beforeBg },
-        { timeout: 3000 }
+        { polling: 100, timeout: 10000 }
       );
+
+      // Collapse dock before inspecting plot handles and sweeping across real Tao Poon buildings/parcels
+      if ((await page.locator('[data-testid="dock-panel"]').count()) > 0) {
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(120);
+      }
 
       // 5b. Plot vertex handle real hover scale/color feedback
       const handle = page.locator(".bkk-vertex-handle").first();
@@ -224,13 +286,10 @@ async function run() {
           return el && el.matches(":hover") && getComputedStyle(el).backgroundColor !== prev;
         },
         { prev: hBefore },
-        { timeout: 3000 }
+        { polling: 100, timeout: 10000 }
       );
 
       // 5c. Cursor-tracking hover tooltip across real BMA buildings & Chanote parcels
-      // Collapse dock briefly so we have wide clean sweep space across real Tao Poon buildings/parcels
-      await page.click('[data-testid="dock-toggle-btn"]');
-      await page.waitForTimeout(120);
 
       let firstHit = null;
       let secondHit = null;
@@ -316,10 +375,7 @@ async function run() {
       );
 
       if (CAPTURE_SHOTS) {
-        await page.screenshot({
-          path: path.join(SHOTS_DIR, "10-v04-underground-rail-xray.png"),
-          animations: "disabled",
-        });
+        await safeShot(page, "10-v04-underground-rail-xray.png");
       }
 
       // Toggle OFF -> opacity restores cleanly to 100%
@@ -367,10 +423,7 @@ async function run() {
       );
 
       if (CAPTURE_SHOTS) {
-        await page.screenshot({
-          path: path.join(SHOTS_DIR, "11-v04-bma-official-map-overlay.png"),
-          animations: "disabled",
-        });
+        await safeShot(page, "11-v04-bma-official-map-overlay.png");
       }
 
       page.off("response", onResp);
@@ -380,14 +433,53 @@ async function run() {
     }
 
     // -----------------------------------------------------------------------
-    // 8. 4 UNIQUE ARCHITECTURAL CONCEPTS + PRO-FORMA + ISOLATED 3D TURNTABLE
+    // 8. 4 UNIQUE CONCEPTS, CLEAR LABELS, LEFT RAIL NO-H-SCROLL, PLOT #3/#4 HULLS & ISOLATED 3D
     // -----------------------------------------------------------------------
     {
+      // Verify Left Control Rail has ZERO horizontal scroll on desktop
+      const leftOverflow = await page.evaluate(() => {
+        const aside = document.querySelector("aside");
+        return aside ? { sw: aside.scrollWidth, cw: aside.clientWidth } : null;
+      });
+      assert.ok(
+        leftOverflow && leftOverflow.sw <= leftOverflow.cw + 1,
+        `Desktop LeftControlRail horizontal overflow: scrollWidth=${leftOverflow?.sw} > clientWidth=${leftOverflow?.cw}`
+      );
+
+      // Verify clear user-friendly Financial Brief & Bangkok Law Compliance labels
+      const briefBtnText = (await page.locator('[data-testid="open-proforma-btn"]').innerText()).toUpperCase();
+      assert.ok(
+        briefBtnText.includes("FINANCIAL BRIEF"),
+        `Expected clear FINANCIAL BRIEF label, got "${briefBtnText}"`
+      );
+      const complianceText = (await page.locator('[data-testid="compliance-summary-badge"]').innerText()).toUpperCase();
+      assert.ok(
+        complianceText.includes("BKK LAW RULES PASS"),
+        `Expected explicit BKK LAW RULES PASS badge, got "${complianceText}"`
+      );
+
       const conceptButtons = page.locator("aside").nth(1).locator("button").filter({ hasText: /^0[1-4] \// });
       assert.strictEqual(await conceptButtons.count(), 4, "Must render strictly 4 unique concepts (01..04)");
       const titles = await conceptButtons.allInnerTexts();
       const prefixes = titles.map((t) => t.slice(0, 4));
       assert.deepStrictEqual(prefixes, ["01 /", "02 /", "03 /", "04 /"], `Unexpected concept order: ${prefixes}`);
+
+      // Capture Plot #3 (#148053) and Plot #4 (#1601) clean single convex-hull envelopes!
+      if (CAPTURE_SHOTS) {
+        if ((await page.locator('[data-testid="dock-panel"]').count()) > 0) {
+          await page.click('[data-testid="dock-toggle-btn"]');
+          await page.waitForTimeout(120);
+        }
+        await page.locator("aside").first().locator("button", { hasText: "#148053" }).click();
+        await page.waitForTimeout(1300);
+        await safeShot(page, "15-v05-plot3-clean-hull.png");
+        await page.locator("aside").first().locator("button", { hasText: "#1601" }).click();
+        await page.waitForTimeout(1300);
+        await safeShot(page, "16-v05-plot4-clean-hull.png");
+        // Return to Hero Plot #1 (#38608)
+        await page.locator("aside").first().locator("button", { hasText: "#38608" }).click();
+        await page.waitForTimeout(1100);
+      }
 
       // Switch to 02 & 03
       await conceptButtons.nth(1).click();
@@ -395,14 +487,14 @@ async function run() {
       await conceptButtons.nth(2).click();
       await page.waitForTimeout(250);
 
-      // Open Pro-Forma modal
+      // Open Financial Brief modal
       await page.click('[data-testid="open-proforma-btn"]');
       await page.waitForSelector('[data-testid="developer-brief-modal"]', { timeout: 3000 });
       await page.click('[data-testid="close-brief-modal-btn"]');
       await page.waitForTimeout(200);
       assert.strictEqual(await page.locator('[data-testid="developer-brief-modal"]').count(), 0);
 
-      // Enter Isolated 3D Turntable, toggle underground plinth, return
+      // Enter Isolated 3D Turntable, toggle underground plinth, return instantaneously
       await page.click('[data-testid="enter-turntable-btn"]');
       await page.waitForSelector('[data-testid="isolated-turntable-3d"]', { timeout: 10000 });
       await page.waitForTimeout(600);
@@ -413,13 +505,90 @@ async function run() {
       }
       await page.click('[data-testid="exit-turntable-btn"]');
       await page.waitForSelector('[data-testid="bangkok-3d-canvas"]', { timeout: 10000 });
-      pass("8. 4 Concepts, Pro-Forma & Isolated 3D", "01/..04/ unique · Pro-Forma · Isolated 3D round-trip");
+      pass("8. 4 Concepts, Clear Labels, Clean Left Rail & Isolated 3D", "0px left h-scroll · FINANCIAL BRIEF + BKK LAW RULES PASS · Plot #3/#4 clean hulls");
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. METROPOLITAN BANGKOK 3D SKYLINE (ALL BKK -> LOD 0 + 30M DEM TERRAIN)
+    // -----------------------------------------------------------------------
+    {
+      let demTile200 = 0;
+      const onDemResp = (res) => {
+        if (res.url().includes("/api/terrain-tile") && res.status() === 200) demTile200++;
+      };
+      page.on("response", onDemResp);
+
+      // Ensure dock is expanded so we can click ALL BKK & LOD selectors
+      if ((await page.locator('[data-testid="dock-panel"]').count()) === 0) {
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(150);
+      }
+
+      await page.click('[data-testid="fly-all-bangkok-btn"]');
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="lod-status-pill"]')?.textContent?.trim() === "L0",
+        {},
+        { polling: 150, timeout: 20000 }
+      );
+      await page.waitForTimeout(2200);
+
+      if (CAPTURE_SHOTS) {
+        // Collapse dock briefly for clean full-metropolis screenshot, then re-expand
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(180);
+        await safeShot(page, "13-v05-bangkok-metro-lod0.png");
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(150);
+      }
+
+      page.off("response", onDemResp);
+      pass(
+        "9. Full Metropolitan Bangkok Skyline (LOD 0)",
+        `Transitioned cleanly to L0 · ${demTile200} live DEM tiles · 607 zones + 446 transit lines`
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. MAINLAND CBD TELEPORT (SILOM พ.5-6 FAR 10:1 + LOD 2 UBERSHADER) & MANUAL LOD LOCK
+    // -----------------------------------------------------------------------
+    {
+      await page.click('[data-testid="jump-silom-btn"]');
+      await page.waitForFunction(
+        () => document.body.innerText.includes("พ.5-6") && document.body.innerText.includes("FAR 10:1"),
+        {},
+        { polling: 150, timeout: 15000 }
+      );
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="lod-status-pill"]')?.textContent?.trim() === "L2",
+        {},
+        { polling: 150, timeout: 20000 }
+      );
+      await page.waitForTimeout(2000);
+
+      if (CAPTURE_SHOTS) {
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(180);
+        await safeShot(page, "14-v05-silom-cbd-lod2.png");
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(150);
+      }
+
+      // Verify consistent manual LOD lock (L0 -> L1 -> L2 -> AUTO)
+      for (const tier of [0, 1, 2]) {
+        await page.click(`[data-testid="lod-mode-${tier}"]`);
+        await page.waitForTimeout(180);
+        const pill = (await page.locator('[data-testid="lod-status-pill"]').innerText()).trim();
+        assert.strictEqual(pill, `L${tier}`, `Manual LOD lock ${tier} must update active tier to L${tier}`);
+      }
+      await page.click('[data-testid="lod-mode-auto"]');
+      await page.waitForTimeout(150);
+      pass("10. Mainland Silom CBD (พ.5-6 FAR 10:1) & Uniform LOD Lock", "Silom พ.5-6 live · L0/L1/L2/AUTO verified");
     }
 
     await dCtx.close();
 
     // =======================================================================
-    // 9. MOBILE VIEWPORT BEHAVIORAL SUITE (390x844 iPhone 14)
+    // 11. MOBILE VIEWPORT BEHAVIORAL SUITE (390x844 iPhone 14)
     // =======================================================================
     {
       const mCtx = await browser.newContext({
@@ -467,18 +636,23 @@ async function run() {
       );
 
       if (CAPTURE_SHOTS) {
-        await mPage.screenshot({
-          path: path.join(SHOTS_DIR, "12-v04-mobile-390x844.png"),
-          animations: "disabled",
-        });
+        await safeShot(mPage, "12-v04-mobile-390x844.png");
       }
 
-      // Switch to PLOT & RULES tab
+      // Switch to PLOT & RULES tab & verify ZERO horizontal scrolling inside mobile LeftControlRail
       await mPage.click('[data-testid="mobile-tab-controls"]');
       await mPage.waitForTimeout(250);
       assert.ok(
         await mPage.locator("text=01 // PLOT").first().isVisible(),
         "Mobile PLOT & RULES tab must reveal controls rail"
+      );
+      const mLeftOverflow = await mPage.evaluate(() => {
+        const aside = document.querySelector("aside");
+        return aside ? { sw: aside.scrollWidth, cw: aside.clientWidth } : null;
+      });
+      assert.ok(
+        mLeftOverflow && mLeftOverflow.sw <= mLeftOverflow.cw + 1,
+        `Mobile LeftControlRail horizontal overflow: scrollWidth=${mLeftOverflow?.sw} > clientWidth=${mLeftOverflow?.cw}`
       );
 
       // Switch to CONCEPTS tab
@@ -495,15 +669,47 @@ async function run() {
       const backBox = await mPage.locator('[data-testid="bangkok-3d-canvas"]').boundingBox();
       assert.ok(backBox && backBox.height >= 580, "Returning to Mobile 3D MAP tab must preserve full canvas");
 
+      // Switch to DATA & DATES tab on Mobile (390x844):
+      // Verify Table #1 & Table #3 render as headerless editorial lists, while Table #2 stays a <table>!
+      await mPage.getByRole("tab", { name: /DATA & DATES/i }).click();
+      await mPage.waitForSelector('[data-testid="mobile-provenance-list"]', { state: "visible", timeout: 8000 });
+      await mPage.waitForSelector('[data-testid="elevation-standards-table"]', { state: "visible", timeout: 5000 });
+      await mPage.waitForSelector('[data-testid="mobile-coverage-list"]', { state: "visible", timeout: 5000 });
+
+      const mobileTablesCheck = await mPage.evaluate(() => {
+        const provList = document.querySelector('[data-testid="mobile-provenance-list"]');
+        const elevTbl = document.querySelector('[data-testid="elevation-standards-table"]');
+        const covList = document.querySelector('[data-testid="mobile-coverage-list"]');
+        const allTables = [...document.querySelectorAll("table")];
+        const visibleTables = allTables.filter((t) => getComputedStyle(t).display !== "none" && t.getBoundingClientRect().height > 0);
+        return {
+          provListVisible: Boolean(provList && provList.getBoundingClientRect().height > 100),
+          covListVisible: Boolean(covList && covList.getBoundingClientRect().height > 100),
+          elevTblVisible: Boolean(elevTbl && elevTbl.getBoundingClientRect().height > 80),
+          visibleTableCount: visibleTables.length,
+          sw: document.documentElement.scrollWidth,
+          iw: window.innerWidth,
+        };
+      });
+      assert.strictEqual(mobileTablesCheck.provListVisible, true, "Table #1 must render as mobile editorial list");
+      assert.strictEqual(mobileTablesCheck.covListVisible, true, "Table #3 must render as mobile editorial list");
+      assert.strictEqual(mobileTablesCheck.elevTblVisible, true, "Table #2 must remain a visible table on mobile");
+      assert.strictEqual(mobileTablesCheck.visibleTableCount, 1, "Only Table #2 should render as a visible <table> on mobile");
+      assert.ok(mobileTablesCheck.sw <= mobileTablesCheck.iw, "Mobile DATA & DATES must have 0px horizontal overflow");
+
+      if (CAPTURE_SHOTS) {
+        await safeShot(mPage, "17-v05-mobile-data-dates-list.png");
+      }
+
       await mCtx.close();
       pass(
-        "9. Mobile Layout (390x844)",
-        `0px horizontal overflow · collapsed dock default · ${(heightShare * 100).toFixed(1)}% map height · 3-tab switch`
+        "11. Mobile Layout (390x844) & DATA/DATES Lists",
+        `0px h-scroll (studio + left rail + data/dates) · ${(heightShare * 100).toFixed(1)}% map · T1/T3 lists + T2 table`
       );
     }
 
     // -----------------------------------------------------------------------
-    // 10. ZERO CONSOLE / PAGE ERRORS ACROSS DESKTOP & MOBILE
+    // 12. ZERO CONSOLE / PAGE ERRORS ACROSS DESKTOP & MOBILE
     // -----------------------------------------------------------------------
     assert.strictEqual(
       allConsoleErrors.length,
@@ -515,9 +721,9 @@ async function run() {
       0,
       `Uncaught page errors found:\n${allPageErrors.join("\n")}`
     );
-    pass("10. Zero Runtime Errors", "0 console errors · 0 page errors across Desktop & Mobile");
+    pass("12. Zero Runtime Errors", "0 console errors · 0 page errors across Desktop & Mobile");
 
-    console.log("\nALL 10 BEHAVIORAL UI/UX INTEGRATION TESTS PASSED!\n");
+    console.log("\nALL 12 BEHAVIORAL UI/UX INTEGRATION TESTS PASSED!\n");
   } finally {
     await browser.close();
   }

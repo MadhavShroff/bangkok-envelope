@@ -6,7 +6,11 @@ An interactive browser-based 3D feasibility studio for **Bangkok Zone พ.3-6 (B
 
 ## Core Capabilities
 
-- **Select, Assemble, or Draw Any Plot Shape:** Click any of **2,833 real surveyed BMA `BMA_PARCEL_01` Chanote parcels** (`1,272` inside `พ.3-6`), merge adjacent parcels via **Multi-Parcel Assembly (`ASSEMBLE +` / `Shift+Click`)**, or draw and sculpt arbitrary concave polygons live (draggable vertices, midpoint `+` insert, right-click delete).
+- **Full Metropolitan Bangkok Coverage & Unified 3-Tier LOD (`LOD 0 / LOD 1 / LOD 2`):** Covers all 50 districts of mainland Bangkok (`1,568 km²` — Silom, Sathorn, Siam, Asoke, Rama 9, Tao Poon, Bang Na, Don Mueang) plus surrounding Nonthaburi, Samut Prakan, and Pathum Thani outskirts. Every asset class (`Buildings`, `Terrain`, `Transit & Tunnels`, `Zoning & Envelope`, `Urban Life`) transitions consistently across 3 synchronized LOD tiers (`lod-system.ts`) with zoom hysteresis and manual `AUTO / L0 / L1 / L2` inspection controls:
+  - **LOD 0 (Macro Metro, `zoom < 13.6`):** City-wide Greater Bangkok 3D skyline (`openmaptiles` vector extrusions), 30m AWS Terrarium DEM terrain & hillshade (`/api/terrain-tile`), all **607 official BMA `B.E. 2556` zoning polygons**, and all **446 official BMA BTS/MRT transit corridors**. Urban life pauses (`0` GPU cost).
+  - **LOD 1 (District Mid, `13.6 <= zoom < 15.8`):** Live-streamed authoritative **BMA `BUILDING_2569`** laser-measured 3D buildings across any of Bangkok's 50 districts via signed binary `/api/bangkok-stream`, subzone boundaries with auto-zone detection (`พ.5` FAR 10:1 in Silom/Asoke, `พ.4` FAR 8:1, `พ.3` FAR 7:1 in Tao Poon, `ย.7` FAR 5:1 in Bang Na), and city-wide elevated vs underground MRT corridors.
+  - **LOD 2 (Architectural Hero, `zoom >= 15.8`, `0–220 m`):** Dynamically site-anchored (`< 0.5 mm` UTM 47N accuracy anywhere in Bangkok) Three.js Architectural Ubershader focus ring, 3D viaducts, piers, Ø `6.3 m` bored tunnels, exact 3D legal envelope, and full animated Bangkok street life.
+- **Select, Assemble, or Draw Any Plot Shape:** Click any of **2,833 real surveyed BMA `BMA_PARCEL_01` Chanote parcels** (`1,272` inside `พ.3-6`), teleport directly into **Silom CBD (`พ.5-6`)**, **Asoke (`พ.5-3`)**, **Bang Na (`ย.7-28`)**, or **All Bangkok (`ALL BKK`)**, merge adjacent parcels (`ASSEMBLE +` / `Shift+Click`), or draw arbitrary concave polygons anywhere in Bangkok with automatic `B.E. 2556` zone detection.
 - **Unified Anchored UTM 47N (`EPSG:32647`):** All parcels, buildings, road widths, elevated viaducts, and Three.js meshes project into one Anchored UTM 47N Cartesian frame (`Origin: 13.8068°N, 100.5326°E`) with meridian convergence rotation (`-0.3658°`, reducing 400 m N-S drift from `2.54 m` to `0.9 mm`). Zero road overlap, `0.00%` floor-area sum drift.
 - **Four Distinct Architectural Typologies (100% Legally Compliant):**
   1. **`01 / MAX-YIELD TOWER`** — Sculpted parking podium + slender high-rise pushing FAR and 2:1 limits with rooftop infinity pool.
@@ -15,11 +19,12 @@ An interactive browser-based 3D feasibility studio for **Bangkok Zone พ.3-6 (B
   4. **`04 / COURTYARD ATRIUM (<23M)`** — Carved U-shaped tropical garden courtyard staying `< 22.9 m` (and `< 80` units / `< 4,000 m²` Zero-EIA on inner sois) to drop the `6 m` fire perimeter to `2 m–3 m`.
 - **Responsive Underground Parking (`B1–B3`) & Ground X-Ray Opacity:** Enforces **MR 50 Cl. 4 (`6.0 m` clear setback above AND below ground)** on high-rise/extra-large sites, models Bangkok soft-clay `B1–B3` excavation (`-3.2 m` to `-9.6 m`) with sloped entry ramps and structural column grids, and provides a live **Map Opacity / Underground X-Ray** slider in both the city map and Isolated 3D mode.
 - **Real 1:1 Surrounding Bangkok Context & Living Urban Scene:**
-  - `0–200 m` Focus Ring: **3,488 real BMA `BUILDING_2569` buildings** (`99.1%` measured heights up to `136.3 m` Niche Pride & `106.7 m` Ideo Mobi) with Esri `0.5 m` rooftop RGB, compiled into 1–2 WebGL draw calls via a custom Bangkok architectural ubershader with LRU hysteresis (`200 m` load / `260 m` unload) and click-to-hide (`< 0.05 ms`).
-  - Elevated & Subterranean 3D Infrastructure: **26 real elevated road flyovers & MRT Blue (`+14.5 m`) / Purple (`+21.5 m`) viaducts** with piers, **MRT Tao Poon double-deck station**, **7 architectural BMTA bus shelters**, PLUS **28 real subterranean features** (`U/G RAIL` toggle): **MRT Blue Line twin bored TBM tunnels (`-16.5 m`, Ø `6.3 m`)**, cut-and-cover portal ramps (`0.00 m` continuity gap), **MRT Bang Sue (`BL11`) underground station box**, subterranean pedestrian concourses (`-5.0 m`), vehicle service tunnels (`-5.5 m`), and Khlong Prapa culverts (`-3.2 m`) — mathematically audited against official BMA `CPUD_Basemap_2568/MapServer/{1,3}` (`0.86 m` mean / `1.15 m` RMS on elevated Blue Line, `+1.44 m MSL` ground datum, `3.75 m` soft-clay cover above tunnel crown).
+  - `0–280 m / 560 m` Focus Ring: **3,488 real BMA `BUILDING_2569` buildings** in Tao Poon plus **2,896 pre-warmed Silom/Asoke/Bang Na towers** and live-streamed **50-district BMA `BUILDING_2569`** tiles via `/api/bangkok-stream`, featuring landmark geometry (**King Power MahaNakhon `313.9 m`** pixelated voxel spiral, **Niche Pride `136.3 m`**, **Ideo Mobi `106.7 m`**) plus **5 deterministic geometric archetypes & 5 GLSL architectural facade palettes** (`aStyle`) for unknown tall towers (`>= 20 m`), LRU hysteresis, and click-to-hide (`< 0.05 ms`).
+  - Elevated & Subterranean 3D Infrastructure: **26 real elevated road flyovers & MRT Blue (`+14.5 m`) / Purple (`+21.5 m`) viaducts** with piers, concrete coping trim, consistent brushed-steel top/mid safety handrails, `6 m` stanchions, twin MRT rails, **MRT Tao Poon double-deck station**, **7 architectural BMTA bus shelters**, PLUS **28 real subterranean features** (`U/G RAIL` toggle): **MRT Blue Line twin bored TBM tunnels (`-16.5 m`, Ø `6.3 m`)**, cut-and-cover portal ramps (`0.00 m` continuity gap), **MRT Bang Sue (`BL11`) underground station box**, subterranean pedestrian concourses (`-5.0 m`), vehicle service tunnels (`-5.5 m`), and Khlong Prapa culverts (`-3.2 m`) — mathematically audited against official BMA `CPUD_Basemap_2568/MapServer/{1,3}` (`0.86 m` mean / `1.15 m` RMS on elevated Blue Line, `+1.44 m MSL` ground datum, `3.75 m` soft-clay cover above tunnel crown).
   - Official BMA 1:1000 City Basemap Overlay (`BMA MAP`): Toggleable `CPUD_Basemap_2568/MapServer` 1:1000 survey tiles proxied and LRU-cached in EPSG:3857 via `/api/bma-map-tile`.
-  - Animated Urban Life (`6` draw calls): GPU-flapping tropical birds, sculpted Bangkok sedans/taxis driving in Thailand Left-Hand Traffic (LHT), aerodynamic MRT Blue/Purple trains, and hovering EVE-style pedestrians on mathematically verified disjoint walkways (`0` intersections, `>= 2.82 m` clearance).
-- **Gestalt UX Control Dock, Legend, Hover & Mobile Layout:** Single compact collapsible top-right control hub (`ViewportControlDock`) replacing scattered overlays, featuring configurable group visibility (`⚙`, persisted in `localStorage`), full Controls & 3D Color Legend modal (`?`), cursor-tracking desktop hover tooltips (Chanote parcels + BMA 2569 buildings + tactile vertex handle hover), and a dedicated `< 1024px` mobile layout with zero horizontal overflow and a bottom workspace switcher (`3D MAP` | `PLOT & RULES` | `CONCEPTS`).
+  - Lush City-Wide Foliage & Animated Urban Life: **437 multi-species instanced city trees** (287 Rain Trees, 93 Royal Palms, 57 Golden Shower *Ratchaphruek* blooms) plus **80 dynamic district trees**, GPU-flapping tropical birds, sculpted Bangkok sedans/taxis driving in Thailand Left-Hand Traffic (LHT), **12 active 3-car articulated MRT Blue/Purple trains** (36 cars in 2 draw calls), and hovering EVE-style pedestrians on mathematically verified disjoint walkways (`0` intersections, `>= 2.82 m` clearance).
+- **Exact Convex-Hull Legal Envelope & Strict Containment:** `computeExact3DEnvelope` unifies active setback footprints via Andrew's monotone chain (`convexHullCCW`) into a single non-overlapping convex polyhedron clipped by exact 2:1 half-spaces (`THREE.FrontSide`, zero stacked double-opacity red zones or stray diagonal seams). Every generated concept strictly caps `highestPointM` (including its `2.6 m` MEP crown) at `<= Math.min(rules.maxHeightByLawM, envelope.maxEnvelopeHeightM)` with `0.00000 m` 2:1 violation.
+- **Gestalt UX Control Dock, Legend, Hover & Mobile Layout:** Single compact collapsible top-right control hub (`ViewportControlDock`) replacing scattered overlays, featuring auto-expanding configurable group visibility (`⚙` + `X/4 SHOWN` badge, persisted in `localStorage`), full Controls & 3D Color Legend modal (`?`), cursor-tracking desktop hover tooltips (Chanote parcels + BMA 2569 buildings + tactile vertex handle hover), plain-language **`FINANCIAL BRIEF`** & clickable **`11/11 BKK LAW RULES PASS`** compliance controls, zero horizontal scroll in the left rail, and a dedicated `< 1024px` mobile layout with headerless editorial `DATA & DATES` lists and a bottom workspace switcher (`3D MAP` | `PLOT & RULES` | `CONCEPTS`).
 - **Isolated 3D Turntable, Beautification & Developer Pro-Forma:** Dedicated 360° damped `OrbitControls` turntable with real directional PCF shadows, horizontal section-cut slider, 3 facade palettes (`TROPICAL` / `BRUTALIST` / `GLASS`), `07:00–20:00` Bangkok sun/dusk shader, **4-Concept Developer Pro-Forma + 2D Section SVG**, and 1-click JSON/Print brief export.
 
 ---
@@ -74,42 +79,46 @@ src/
     page.tsx                 # Studio entry
     review/page.tsx          # SSR review hub & benchmark evidence
     api/
-      bma-map-tile/route.ts  # Same-origin LRU-cached proxy for BMA CPUD_Basemap_2568 1:1000 tiles
-      kartaview/route.ts     # Live KartaView 2.0 street-photo proxy
-      scene-token/route.ts   # Ephemeral HMAC-SHA256 session token minter
-      scene-pack/route.ts    # Signed, rate-limited, XOR-masked binary GIS stream
+      bangkok-stream/route.ts # Signed live 50-district BMA BUILDING_2569 tile stream (BK3D binary)
+      bma-map-tile/route.ts   # Same-origin LRU-cached proxy for BMA CPUD_Basemap_2568 1:1000 tiles
+      kartaview/route.ts      # Live KartaView 2.0 street-photo proxy
+      scene-token/route.ts    # Ephemeral HMAC-SHA256 session token minter
+      scene-pack/route.ts     # Signed, rate-limited, XOR-masked binary GIS stream
+      terrain-tile/route.ts   # Same-origin LRU-cached 30m AWS Terrarium DEM proxy
   components/
-    BangkokStudioApp.tsx     # Top-level state, desktop 3-pane & responsive mobile tab layout
-    BangkokViewport3D.tsx    # MapLibre v5 + Three.js UTM 47N city viewport & cursor-tracking hover
-    ViewportControlDock.tsx  # Unified collapsible Gestalt dock, ? Legend modal & ⚙ group config
-    IsolatedTurntable3D.tsx  # 360° OrbitControls studio turntable + PCF shadows + X-ray
-    LeftControlRail.tsx      # Parcel selector, beautification, statutory toggles, dataset dates
-    RightConceptRail.tsx     # 4 creative concepts, hero KPIs, 12-clause pass/fail checklist
-    DeveloperBriefModal.tsx  # 4-concept pro-forma table, 2D section SVG, JSON/PDF export
-    CoverageMapView.tsx      # Dataset freshness, underground deviance audit & Bangkok coverage matrix
+    BangkokStudioApp.tsx      # Top-level state, desktop 3-pane & responsive mobile tab layout
+    BangkokViewport3D.tsx     # MapLibre v5 + dual-anchor Three.js UTM 47N city viewport & hover
+    ViewportControlDock.tsx   # Unified collapsible Gestalt dock, ? Legend modal, LOD & ⚙ group config
+    IsolatedTurntable3D.tsx   # 360° OrbitControls studio turntable + PCF shadows + X-ray
+    LeftControlRail.tsx       # Parcel/district selector, beautification, statutory toggles, dataset dates
+    RightConceptRail.tsx      # 4 creative concepts, Financial Brief, clickable Bangkok law compliance badge
+    DeveloperBriefModal.tsx   # 4-concept financial brief table, 2D section SVG, JSON/PDF export
+    CoverageMapView.tsx       # Dataset freshness, underground deviance audit & mobile editorial lists
   engine/
-    geo.ts                   # Exact WGS 84 <-> EPSG:32647 UTM 47N & meridian convergence
-    polygon-ops.ts           # Analytic offsets, O(N) 2:1 clipper, sanitizer, parcel union
-    bangkok-rules.ts         # Enacted B.E. 2556 + MR 55/33/50 + BMA 2544 + NEQA EIA engine
-    envelope-halfspace.ts    # Exact 3D half-space legal envelope + Hertel-Mehlhorn convex merge
-    concept-generator.ts     # 4 creative typologies + responsive B1-B3 underground parking
-    building-mesh-builder.ts # GPU procedural facade shader, foliage, pool, underground 3D
-    context-mesh-builder.ts  # 0-200m neighbor ubershader + 3D elevated & subterranean transit meshes
-    living-scene.ts          # Instanced birds, sculpted LHT cars, hovering EVE pedestrians, MRT trains
-    pipelines.ts             # Hybrid P5 solver & benchmark harness
-    presets.ts               # 4 official Tao Poon พ.3-6 Chanote presets + coverage matrix
-    __tests__/engine.test.ts # 15 deterministic legal, UTM, mobility, underground & deviance tests
+    geo.ts                    # Exact WGS 84 <-> EPSG:32647 UTM 47N & meridian convergence
+    lod-system.ts             # Unified 3-tier LOD (L0/L1/L2) across 5 asset classes with hysteresis
+    polygon-ops.ts            # Analytic offsets, convexHullCCW, O(N) 2:1 clipper, sanitizer, union
+    bangkok-rules.ts          # 13-zone B.E. 2556 + MR 55/33/50 + BMA 2544 + NEQA EIA engine
+    envelope-halfspace.ts     # Unified convex-hull 3D half-space legal envelope (0 overlap, 0 seam)
+    concept-generator.ts      # 4 creative typologies + strict crown containment + B1-B3 parking
+    building-mesh-builder.ts  # GPU procedural facade shader, foliage, pool, underground 3D
+    context-mesh-builder.ts   # Landmark & 5-archetype neighbor ubershader + 3D transit & railings
+    living-scene.ts           # 437 city trees, 12 MRT trains, birds, LHT cars, EVE pedestrians
+    pipelines.ts              # Hybrid P5 solver & benchmark harness
+    presets.ts                # 4 Tao Poon พ.3-6 Chanote presets + 3 Mainland Bangkok CBD presets
+    __tests__/engine.test.ts  # 19 deterministic legal, hull, containment, UTM, LOD & mobility tests
   lib/
-    scene-security.ts        # Server HMAC signing, rate limiter, binary packer
-    scene-client.ts          # Client Web Streams binary frame decoder
-server-data/                 # Server-only GIS layers (bundled for /api/scene-pack, never public)
+    scene-security.ts         # Server HMAC signing, rate limiter, binary packer
+    scene-client.ts           # Client Web Streams binary frame decoder
+server-data/                  # Server-only GIS layers (bundled for /api/scene-pack, never public)
 scripts/
-  extract-taopoon-p36.py     # Authoritative BMA + OSM + Esri z18 extraction pipeline
-  extract-mobility-loci.py   # Disjoint LHT car lanes & pedestrian walkway generator
+  extract-bangkok-metro.py    # 50-district BMA zoning (607), BTS/MRT (460) & CBD buildings (2,896)
+  extract-taopoon-p36.py      # Authoritative BMA + OSM + Esri z18 extraction pipeline
+  extract-mobility-loci.py    # Disjoint LHT car lanes & pedestrian walkway generator
   extract-underground-infra.py # Subterranean MRT/road/subway extractor & BMA deviance auditor
-  benchmark-pipelines.ts     # Multi-pipeline speed & triangle benchmark harness
-  test-ui-behavior.mjs       # 10 behavioral Playwright UI/UX tests (desktop 1440x900 + mobile 390x844)
-  verify-v02-e2e.mjs         # Full visual review screenshot capture harness
+  benchmark-pipelines.ts      # Multi-pipeline speed & triangle benchmark harness
+  test-ui-behavior.mjs        # 12 behavioral Playwright UI/UX tests (desktop 1440x900 + mobile 390x844)
+  verify-v02-e2e.mjs          # Full visual review screenshot capture harness
 ```
 
 ---
@@ -118,8 +127,8 @@ scripts/
 
 ```bash
 npm install
-npm test            # 15 Vitest unit, legal, UTM, disjoint-mobility & underground deviance tests
-npm run test:e2e    # 10 real behavioral Playwright UI/UX integration tests (desktop + mobile)
+npm test            # 19 Vitest unit, legal, hull, containment, UTM, mobility & LOD tests
+npm run test:e2e    # 12 real behavioral Playwright UI/UX integration tests (desktop + mobile + metro)
 npm run bench       # Multi-pipeline latency & triangle benchmark
 npm run dev         # Local dev server on http://localhost:3456
 npm run build       # Production Next.js 15 build

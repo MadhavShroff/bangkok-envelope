@@ -14,6 +14,7 @@ import type {
   MaterialPalette,
   ParcelMeta,
   PlotInput,
+  ZoneCode,
 } from "@/engine/types";
 import {
   buildConceptThreeGroup,
@@ -35,7 +36,14 @@ import {
   type LivingSceneBundle,
 } from "@/engine/living-scene";
 import { unionParcelsLngLat } from "@/engine/polygon-ops";
-import { fetchProtectedSceneLayer } from "@/lib/scene-client";
+import { normalizeZoneCode } from "@/engine/bangkok-rules";
+import {
+  LOD_PROFILES,
+  resolveLodTierWithHysteresis,
+  type LodMode,
+  type LodTier,
+} from "@/engine/lod-system";
+import { fetchBangkokBuildingTile, fetchProtectedSceneLayer } from "@/lib/scene-client";
 import {
   ZONE_ANCHOR_LNGLAT,
   ZONE_MERIDIAN_CONVERGENCE_RAD,
@@ -72,6 +80,7 @@ interface BangkokViewport3DProps {
   onToggleDrawing: (drawing: boolean) => void;
   onToggleDraft4: () => void;
   onEnterTurntable: () => void;
+  onSelectMetroDistrict: (district: "taopoon" | "silom" | "asoke" | "bangna") => void;
   onSelectOfficialParcel: (payload: {
     polygonLngLat: LngLat[];
     parcelMeta: ParcelMeta;
@@ -85,6 +94,7 @@ interface BangkokViewport3DProps {
       isDragging?: boolean;
       autoSnapRoad?: { edgeIndex: number; roadWidthM: number; roadName: string };
       transitDistanceM?: number;
+      detectedZone?: { zoneCode: ZoneCode; subzone: string };
     }
   ) => void;
   onStatsUpdate?: (stats: {
@@ -102,7 +112,27 @@ const TAO_POON_TRANSIT_STATIONS: Array<{ name: string; lng: number; lat: number 
   { name: "MRT Tao Poon (Blue + Purple)", lng: 100.53084, lat: 13.80622 },
   { name: "MRT Bang Sue", lng: 100.5376, lat: 13.8027 },
   { name: "MRT Bang Pho", lng: 100.5221, lat: 13.8063 },
+  { name: "BTS Chong Nonsi", lng: 100.5294, lat: 13.7238 },
+  { name: "BTS Asoke / MRT Sukhumvit", lng: 100.5604, lat: 13.737 },
+  { name: "BTS Siam", lng: 100.5341, lat: 13.7456 },
+  { name: "MRT Phra Ram 9", lng: 100.5653, lat: 13.7579 },
+  { name: "BTS Bang Na", lng: 100.6047, lat: 13.6774 },
 ];
+
+/**
+ * Exact local Mercator-to-UTM47N model matrix anchored at any site across Greater Bangkok
+ * (eliminates Mercator latitude cosine drift even 25km from Tao Poon!).
+ */
+function buildSiteModelMatrix(origin: LngLat): THREE.Matrix4 {
+  const merc = maplibregl.MercatorCoordinate.fromLngLat(origin, 0);
+  const scale = merc.meterInMercatorCoordinateUnits();
+  const convRad =
+    Math.sin((origin[1] * Math.PI) / 180) * (((origin[0] - 99.0) * Math.PI) / 180);
+  return new THREE.Matrix4()
+    .makeTranslation(merc.x, merc.y, merc.z ?? 0)
+    .scale(new THREE.Vector3(scale, -scale, scale))
+    .multiply(new THREE.Matrix4().makeRotationZ(-convRad));
+}
 
 function computeNearestTransitM(ring: LngLat[]): number {
   let cLng = 0,
@@ -181,6 +211,7 @@ export function BangkokViewport3D({
   onToggleDrawing,
   onToggleDraft4,
   onEnterTurntable,
+  onSelectMetroDistrict,
   onSelectOfficialParcel,
   onUpdatePolygon,
   onStatsUpdate,
@@ -190,15 +221,17 @@ export function BangkokViewport3D({
 
   const threeStateRef = useRef<{
     scene: THREE.Scene;
+    siteScene: THREE.Scene;
     camera: THREE.Camera;
     renderer: THREE.WebGLRenderer | null;
+    siteModelMatrix: THREE.Matrix4;
     conceptGroup: THREE.Group;
     contextGroup: THREE.Group;
     infraGroup: THREE.Group;
     undergroundGroup: THREE.Group;
     livingGroup: THREE.Group;
-    sunLight: THREE.DirectionalLight | null;
-    hemiLight: THREE.HemisphereLight | null;
+    sunLights: THREE.DirectionalLight[];
+    hemiLights: THREE.HemisphereLight[];
     conceptBuilt: BuiltConceptScene | null;
     contextBundle: ContextMeshBundle | null;
     infraBundle: ElevatedInfraBundle | null;
@@ -206,15 +239,17 @@ export function BangkokViewport3D({
     livingBundle: LivingSceneBundle | null;
   }>({
     scene: new THREE.Scene(),
+    siteScene: new THREE.Scene(),
     camera: new THREE.Camera(),
     renderer: null,
+    siteModelMatrix: new THREE.Matrix4(),
     conceptGroup: new THREE.Group(),
     contextGroup: new THREE.Group(),
     infraGroup: new THREE.Group(),
     undergroundGroup: new THREE.Group(),
     livingGroup: new THREE.Group(),
-    sunLight: null,
-    hemiLight: null,
+    sunLights: [],
+    hemiLights: [],
     conceptBuilt: null,
     contextBundle: null,
     infraBundle: null,
@@ -227,6 +262,10 @@ export function BangkokViewport3D({
   const markerPlotIdRef = useRef<string>("");
   const bmaRoadsRef = useRef<BmaRoadFeature[]>([]);
   const bldgIndexRef = useRef<ContextBuildingIndex | null>(null);
+  const bmaBldgsMasterRef = useRef<GeoJSON.Feature[]>([]);
+  const bmaBldgIdSetRef = useRef<Set<number>>(new Set());
+  const streamedGridCellsRef = useRef<Set<string>>(new Set());
+  const metroZoningFeaturesRef = useRef<GeoJSON.Feature[]>([]);
   const prevResidentIdsRef = useRef<Set<number>>(new Set());
   const prevMapHiddenIdsRef = useRef<Set<number>>(new Set());
   const hoveredParcelIdRef = useRef<number | null>(null);
@@ -241,9 +280,13 @@ export function BangkokViewport3D({
   const [showInfra, setShowInfra] = useState(true);
   const [showUndergroundRail, setShowUndergroundRail] = useState(false);
   const [showBmaMapOverlay, setShowBmaMapOverlay] = useState(false);
+  const [showMetroZoning, setShowMetroZoning] = useState(true);
+  const [showTerrain, setShowTerrain] = useState(true);
   const [showParcels, setShowParcels] = useState(true);
   const [showSatellite, setShowSatellite] = useState(false);
   const [showLife, setShowLife] = useState(true);
+  const [lodMode, setLodMode] = useState<LodMode>("auto");
+  const [activeLodTier, setActiveLodTier] = useState<LodTier>(2);
   const [mapOpacity, setMapOpacity] = useState<number>(1.0); // 1.0 = solid map, 0.22 = Underground X-Ray!
   const [hoverTooltip, setHoverTooltip] = useState<{
     x: number;
@@ -277,6 +320,8 @@ export function BangkokViewport3D({
   const onUpdatePolygonRef = useRef(onUpdatePolygon);
   const onSelectParcelRef = useRef(onSelectOfficialParcel);
   const hourRef = useRef<number>(hourOfDay);
+  const lodModeRef = useRef<LodMode>(lodMode);
+  const activeLodTierRef = useRef<LodTier>(activeLodTier);
 
   interactionModeRef.current = interactionMode;
   plotRef.current = plot;
@@ -285,6 +330,8 @@ export function BangkokViewport3D({
   onUpdatePolygonRef.current = onUpdatePolygon;
   onSelectParcelRef.current = onSelectOfficialParcel;
   hourRef.current = hourOfDay;
+  lodModeRef.current = lodMode;
+  activeLodTierRef.current = activeLodTier;
 
   // Sync MapLibre feature-state hidden flags in O(changed) without calling setData()!
   const syncMapLibreHiddenState = (nextHiddenSet: Set<number>) => {
@@ -321,7 +368,7 @@ export function BangkokViewport3D({
       centerUtm,
       prevResidentIdsRef.current,
       overlapIds,
-      { enterRadiusM: 200, exitRadiusM: 260, maxResident: 380 }
+      { enterRadiusM: 280, exitRadiusM: 340, maxResident: 480 }
     );
 
     // Only recompile merged 0-200m geometry if the resident set actually changed!
@@ -371,25 +418,40 @@ export function BangkokViewport3D({
       requestAnimationFrame(fadeStep);
     }
 
-    // Hide in MapLibre: overlapping + 0-200m Three.js resident + user-hidden buildings
+    // Offset contextGroup by -siteUtm so siteScene (anchored at originLngLat) aligns <0.5mm across ALL of Bangkok!
+    st.contextGroup.position.set(-centerUtm[0], -centerUtm[1], 0);
+    st.siteModelMatrix = buildSiteModelMatrix(result.originLngLat);
+
+    // Hide in MapLibre: overlapping + 0-220m Three.js resident (when LOD 2 active) + user-hidden buildings
+    const lodProf = LOD_PROFILES[activeLodTierRef.current];
     const mapHide = new Set<number>();
     for (const id of overlapIds) mapHide.add(id);
-    for (const id of residentIds) mapHide.add(id);
+    if (lodProf.threeFocusRingEnabled) {
+      for (const id of residentIds) mapHide.add(id);
+    }
     for (const id of hiddenIdsRef.current) mapHide.add(id);
     syncMapLibreHiddenState(mapHide);
 
-    st.contextGroup.visible = !hideAllContextRef.current;
+    st.contextGroup.visible = !hideAllContextRef.current && lodProf.threeFocusRingEnabled;
     if (map.getLayer("bma-buildings-3d")) {
-      map.setLayoutProperty(
-        "bma-buildings-3d",
-        "visibility",
-        hideAllContextRef.current ? "none" : "visible"
+      const showBmaExt = !hideAllContextRef.current && activeLodTierRef.current >= 1;
+      map.setLayoutProperty("bma-buildings-3d", "visibility", showBmaExt ? "visible" : "none");
+    }
+    if (map.getLayer("metro-buildings-3d")) {
+      const showMetroExt =
+        !hideAllContextRef.current &&
+        (activeLodTierRef.current < 2 || residentIds.size === 0);
+      map.setLayoutProperty("metro-buildings-3d", "visibility", showMetroExt ? "visible" : "none");
+      map.setPaintProperty(
+        "metro-buildings-3d",
+        "fill-extrusion-opacity",
+        activeLodTierRef.current === 0 ? 0.88 : activeLodTierRef.current === 1 ? 0.62 : 0.72
       );
     }
     map.triggerRepaint();
   };
 
-  // Rebuild Three.js concept + envelope mesh (positioned in Unified Anchored UTM 47N)
+  // Rebuild Three.js concept + envelope mesh (positioned at exact local originLngLat across all 50 Bangkok districts!)
   const rebuildConceptScene = useRef<() => void>(() => {});
   rebuildConceptScene.current = () => {
     const st = threeStateRef.current;
@@ -416,8 +478,8 @@ export function BangkokViewport3D({
       }
     );
 
-    const [utmX, utmY] = lngLatToAnchoredUtm(result.originLngLat);
-    built.group.position.set(utmX, utmY, 0);
+    built.group.position.set(0, 0, 0);
+    st.siteModelMatrix = buildSiteModelMatrix(result.originLngLat);
     st.conceptGroup.add(built.group);
     st.conceptBuilt = built;
 
@@ -450,25 +512,32 @@ export function BangkokViewport3D({
 
     const st = threeStateRef.current;
     st.scene = new THREE.Scene();
+    st.siteScene = new THREE.Scene();
     st.camera = new THREE.Camera();
+    st.siteModelMatrix = buildSiteModelMatrix(result.originLngLat);
     st.conceptGroup = new THREE.Group();
     st.contextGroup = new THREE.Group();
     st.infraGroup = new THREE.Group();
     st.undergroundGroup = new THREE.Group();
     st.undergroundGroup.visible = false;
     st.livingGroup = new THREE.Group();
-    st.scene.add(st.undergroundGroup, st.contextGroup, st.infraGroup, st.livingGroup, st.conceptGroup);
+    st.scene.add(st.undergroundGroup, st.infraGroup, st.livingGroup);
+    st.siteScene.add(st.contextGroup, st.conceptGroup);
 
     const sunState = computeSunState(hourOfDay);
-    const amb = new THREE.AmbientLight(0xf6f5f0, 0.78);
-    const hemi = new THREE.HemisphereLight(sunState.skyColor, 0x8d8980, 0.7);
-    const sun = new THREE.DirectionalLight(sunState.sunColor, 1.38);
-    sun.position.copy(sunState.sunDir).multiplyScalar(220);
-    const rim = new THREE.DirectionalLight(0xcdd9e8, 0.42);
-    rim.position.set(-100, 120, 90);
-    st.scene.add(amb, hemi, sun, rim);
-    st.sunLight = sun;
-    st.hemiLight = hemi;
+    st.sunLights = [];
+    st.hemiLights = [];
+    for (const targetScene of [st.scene, st.siteScene]) {
+      const amb = new THREE.AmbientLight(0xf6f5f0, 0.78);
+      const hemi = new THREE.HemisphereLight(sunState.skyColor, 0x8d8980, 0.7);
+      const sun = new THREE.DirectionalLight(sunState.sunColor, 1.38);
+      sun.position.copy(sunState.sunDir).multiplyScalar(220);
+      const rim = new THREE.DirectionalLight(0xcdd9e8, 0.42);
+      rim.position.set(-100, 120, 90);
+      targetScene.add(amb, hemi, sun, rim);
+      st.sunLights.push(sun);
+      st.hemiLights.push(hemi);
+    }
 
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -496,7 +565,29 @@ export function BangkokViewport3D({
     });
 
     map.on("load", async () => {
-      setLoadingStage("LOADING BMA พ.3-6 PARCELS, 3,488 BUILDINGS & 3D VIADUCTS...");
+      setLoadingStage("LOADING ALL-BANGKOK 3D SKYLINE, 607 ZONES, TRANSIT & TERRAIN...");
+
+      // Real 30m AWS Terrarium DEM Terrain & Hillshade (same-origin cached /api/terrain-tile)
+      map.addSource("bangkok-dem", {
+        type: "raster-dem",
+        tiles: ["/api/terrain-tile?z={z}&x={x}&y={y}"],
+        encoding: "terrarium",
+        tileSize: 256,
+        maxzoom: 12,
+      });
+      map.addLayer(
+        {
+          id: "bangkok-hillshade",
+          type: "hillshade",
+          source: "bangkok-dem",
+          paint: {
+            "hillshade-exaggeration": 0.18,
+            "hillshade-shadow-color": "#4A473E",
+            "hillshade-highlight-color": "#FAF9F5",
+          },
+        },
+        map.getStyle().layers?.[2]?.id
+      );
 
       // Optional Esri 0.5m satellite imagery
       map.addSource("esri-satellite", {
@@ -533,12 +624,13 @@ export function BangkokViewport3D({
         paint: { "raster-opacity": 0.9 },
       });
 
-      // Parallel fetch of ALL authoritative Tao Poon พ.3-6 GIS datasets via signed binary API (/api/scene-pack)
+      // Parallel fetch of ALL authoritative Tao Poon + Metropolitan Bangkok (50 districts) GIS layers via /api/scene-pack
       const [
         z2556,
         zDraft,
         parcels,
         bmaBldgs,
+        cbdBldgs,
         bmaRoads,
         roadCurbs,
         mobility,
@@ -546,11 +638,14 @@ export function BangkokViewport3D({
         undergroundInfra,
         busStops,
         transit,
+        metroZoning,
+        metroTransit,
       ] = await Promise.all([
         fetchProtectedSceneLayer("zoning2556"),
         fetchProtectedSceneLayer("zoningDraft4"),
         fetchProtectedSceneLayer("parcels"),
         fetchProtectedSceneLayer("buildings"),
+        fetchProtectedSceneLayer("cbdBuildings"),
         fetchProtectedSceneLayer("roads"),
         fetchProtectedSceneLayer("roadCurbs"),
         fetchProtectedSceneLayer("mobility"),
@@ -558,9 +653,155 @@ export function BangkokViewport3D({
         fetchProtectedSceneLayer("underground"),
         fetchProtectedSceneLayer("busStops"),
         fetchProtectedSceneLayer("transit"),
+        fetchProtectedSceneLayer("metroZoning"),
+        fetchProtectedSceneLayer("metroTransit"),
       ]);
 
-      setLoadingStage("COMPILING UTM 47N SPATIAL GRID & 3D INFRASTRUCTURE...");
+      setLoadingStage("COMPILING UNIFIED 3-TIER LOD CITY SKYLINE & UTM 47N GRID...");
+
+      // ALL 607 Official BMA B.E. 2556 Enacted Zoning Polygons (all 50 Bangkok districts, 1,568 km²)
+      if (metroZoning) {
+        metroZoningFeaturesRef.current = metroZoning.features ?? [];
+        map.addSource("bangkok-metro-zoning", { type: "geojson", data: metroZoning });
+        map.addLayer({
+          id: "metro-zoning-fill",
+          type: "fill",
+          source: "bangkok-metro-zoning",
+          paint: {
+            "fill-color": ["coalesce", ["get", "col"], "#D92B2B"],
+            "fill-opacity": 0.05,
+          },
+        });
+        map.addLayer({
+          id: "metro-zoning-line",
+          type: "line",
+          source: "bangkok-metro-zoning",
+          paint: {
+            "line-color": ["coalesce", ["get", "col"], "#D92B2B"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 0.7, 15.0, 1.8],
+            "line-opacity": 0.45,
+          },
+        });
+      }
+
+      // ALL 446 Official BMA Bangkok Rapid Transit Lines (BTS Sukhumvit/Silom/Gold + MRT Blue/Purple) & 14 Hubs
+      if (metroTransit) {
+        map.addSource("bangkok-metro-transit", { type: "geojson", data: metroTransit });
+        map.addLayer({
+          id: "metro-transit-elevated",
+          type: "line",
+          source: "bangkok-metro-transit",
+          filter: ["all", ["!=", ["get", "line"], "hub"], ["!=", ["get", "ug"], true]],
+          paint: {
+            "line-color": ["coalesce", ["get", "col"], "#0066CC"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 2.2, 14.5, 4.2, 17.0, 2.0],
+            "line-opacity": 0.88,
+          },
+        });
+        map.addLayer({
+          id: "metro-transit-underground",
+          type: "line",
+          source: "bangkok-metro-transit",
+          filter: ["==", ["get", "ug"], true],
+          paint: {
+            "line-color": "#0080FF",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 2.2, 14.5, 4.4],
+            "line-dasharray": [3, 2],
+            "line-opacity": 0.85,
+          },
+        });
+        map.addLayer({
+          id: "metro-hubs-dots",
+          type: "circle",
+          source: "bangkok-metro-transit",
+          filter: ["==", ["get", "line"], "hub"],
+          maxzoom: 16.2,
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 4, 14.5, 6.5],
+            "circle-color": "#D92B2B",
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#FAF9F5",
+          },
+        });
+        map.addLayer({
+          id: "metro-hubs-labels",
+          type: "symbol",
+          source: "bangkok-metro-transit",
+          filter: ["==", ["get", "line"], "hub"],
+          maxzoom: 16.2,
+          layout: {
+            "text-field": ["get", "name"],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 10.5, 10, 14.0, 12],
+            "text-offset": [0, 1.1],
+            "text-anchor": "top",
+          },
+          paint: {
+            "text-color": "#0E0E0E",
+            "text-halo-color": "#FAF9F5",
+            "text-halo-width": 1.8,
+          },
+        });
+      }
+
+      // Lush Tropical Bangkok Urban Park & Tree Canopy Layer across all 50 districts (Lumphini, Benchakitti, Chatuchak, Bang Krachao)
+      if (map.getSource("openmaptiles")) {
+        map.addLayer(
+          {
+            id: "bangkok-tropical-parks",
+            type: "fill",
+            source: "openmaptiles",
+            "source-layer": "park",
+            paint: {
+              "fill-color": "#6E9F65",
+              "fill-opacity": 0.48,
+            },
+          },
+          map.getLayer("metro-zoning-fill") ? "metro-zoning-fill" : undefined
+        );
+        map.addLayer(
+          {
+            id: "bangkok-tropical-canopy",
+            type: "fill",
+            source: "openmaptiles",
+            "source-layer": "landcover",
+            filter: ["in", ["get", "class"], ["literal", ["wood", "grass", "wetland"]]],
+            paint: {
+              "fill-color": "#7BA870",
+              "fill-opacity": 0.42,
+            },
+          },
+          map.getLayer("metro-zoning-fill") ? "metro-zoning-fill" : undefined
+        );
+      }
+
+      // LOD 0 / LOD 1 City-Wide Greater Bangkok + Outskirts 3D Vector Building Skyline (openmaptiles)
+      if (map.getSource("openmaptiles")) {
+        map.addLayer({
+          id: "metro-buildings-3d",
+          type: "fill-extrusion",
+          source: "openmaptiles",
+          "source-layer": "building",
+          minzoom: 10.2,
+          layout: { visibility: "none" },
+          paint: {
+            "fill-extrusion-color": [
+              "interpolate",
+              ["linear"],
+              ["coalesce", ["get", "render_height"], 10],
+              8, "#DDD6C8",
+              22, "#D2C4B0",
+              48, "#93AAB8",
+              95, "#6E8EA8",
+              165, "#4E708E",
+              260, "#375573",
+            ],
+            "fill-extrusion-height": ["coalesce", ["get", "render_height"], 10],
+            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+            "fill-extrusion-opacity": 0.88,
+          },
+        });
+      }
 
       if (z2556) {
         map.addSource("bma-zoning-2556", { type: "geojson", data: z2556 });
@@ -765,9 +1006,24 @@ export function BangkokViewport3D({
         });
       }
 
-      // Outer Bangkok (> 200m) Fast Grey Cuboids via MapLibre + Feature-State Zero-Rebuild Hide
+      // Authoritative BMA BUILDING_2569 Measured Heights (Tao Poon 3,488 + Pre-warmed Silom/Asoke/Bang Na 2,896 + Live Streaming!)
       if (bmaBldgs) {
-        bldgIndexRef.current = new ContextBuildingIndex(bmaBldgs, ZONE_ANCHOR_LNGLAT);
+        const mergedFeats: GeoJSON.Feature[] = [];
+        for (const srcFc of [bmaBldgs, cbdBldgs]) {
+          for (const f of srcFc?.features ?? []) {
+            const id = Number((f.properties as Record<string, unknown>)?.id ?? f.id ?? 0);
+            if (id && !bmaBldgIdSetRef.current.has(id)) {
+              bmaBldgIdSetRef.current.add(id);
+              mergedFeats.push(f);
+            }
+          }
+        }
+        bmaBldgsMasterRef.current = mergedFeats;
+        const combinedFc: GeoJSON.FeatureCollection = {
+          type: "FeatureCollection",
+          features: mergedFeats,
+        };
+        bldgIndexRef.current = new ContextBuildingIndex(combinedFc, ZONE_ANCHOR_LNGLAT);
         setFocusRingStats((prev) => ({
           ...prev,
           totalBldgs: bldgIndexRef.current?.buildings.length ?? 0,
@@ -776,7 +1032,7 @@ export function BangkokViewport3D({
 
         map.addSource("bma-buildings-2569", {
           type: "geojson",
-          data: bmaBldgs,
+          data: combinedFc,
           promoteId: "id",
         });
         map.addLayer({
@@ -785,12 +1041,20 @@ export function BangkokViewport3D({
           source: "bma-buildings-2569",
           paint: {
             "fill-extrusion-color": [
-              "interpolate",
-              ["linear"],
-              ["get", "h"],
-              5, "#DDDAD1",
-              30, "#CCC8BE",
-              100, "#B7B3A9",
+              "case",
+              [">=", ["get", "h"], 24],
+              [
+                "match",
+                ["%", ["to-number", ["coalesce", ["get", "id"], 0]], 5],
+                0, "#6E8FA8", // sapphire curtain glass tower
+                1, "#D8CDBB", // warm Thai travertine & bronze condo
+                2, "#6E928E", // emerald-teal glass tower
+                3, "#C0AA90", // champagne-sandstone high-rise
+                "#7E8B97",    // slate architectural tower
+              ],
+              [">=", ["get", "h"], 12],
+              "#DCD5C7",
+              "#E2DDD2",
             ],
             "fill-extrusion-height": [
               "case",
@@ -799,7 +1063,7 @@ export function BangkokViewport3D({
               ["get", "h"],
             ],
             "fill-extrusion-base": 0,
-            "fill-extrusion-opacity": 0.88,
+            "fill-extrusion-opacity": 0.9,
           },
         });
       }
@@ -947,17 +1211,77 @@ export function BangkokViewport3D({
         },
         render(_gl, args) {
           if (!st.renderer) return;
+          // At LOD 0 (Macro Metro), city-wide vector skyline + 607 zones + 446 transit + DEM hillshade
+          // carry the full metropolitan view cleanly with zero local Three.js clipping artifacts!
+          if (activeLodTierRef.current === 0) return;
+
           const proj = new THREE.Matrix4().fromArray(
             args.defaultProjectionData.mainMatrix as number[]
           );
-          st.camera.projectionMatrix = proj.multiply(unifiedModelMatrix);
-
           st.renderer.resetState();
+
+          // Pass 1: Fixed Tao Poon 3D elevated viaducts, subterranean tubes & living streetscape
+          st.camera.projectionMatrix = proj.clone().multiply(unifiedModelMatrix);
           st.renderer.render(st.scene, st.camera);
+
+          // Pass 2: Site-anchored concept massing + 0-220m LOD 2 architectural ubershader (<0.5mm drift across all 50 Bangkok districts!)
+          st.camera.projectionMatrix = proj.clone().multiply(st.siteModelMatrix);
+          st.renderer.render(st.siteScene, st.camera);
         },
       };
 
       map.addLayer(customLayer);
+
+      // Dynamic Zoom -> Unified 3-Tier LOD Hysteresis + On-Demand BMA 2569 District Tile Streaming!
+      const syncZoomLod = () => {
+        const nextTier = resolveLodTierWithHysteresis(
+          map.getZoom(),
+          activeLodTierRef.current,
+          lodModeRef.current
+        );
+        if (nextTier !== activeLodTierRef.current) {
+          activeLodTierRef.current = nextTier;
+          setActiveLodTier(nextTier);
+        }
+      };
+
+      const streamViewportBmaTile = async () => {
+        if (map.getZoom() < 14.0) return;
+        const c = map.getCenter();
+        if (c.lng < 100.32 || c.lng > 100.96 || c.lat < 13.48 || c.lat > 13.97) return;
+        const gx = Math.floor(c.lng / 0.005);
+        const gy = Math.floor(c.lat / 0.005);
+        const cellKey = `${gx},${gy}`;
+        if (streamedGridCellsRef.current.has(cellKey)) return;
+        streamedGridCellsRef.current.add(cellKey);
+
+        const tileFc = await fetchBangkokBuildingTile(gx, gy);
+        if (!tileFc || !tileFc.features?.length) return;
+        const added = bldgIndexRef.current?.appendFeatures(tileFc) ?? 0;
+        if (added > 0) {
+          for (const f of tileFc.features) {
+            const id = Number((f.properties as Record<string, unknown>)?.id ?? f.id ?? 0);
+            if (id && !bmaBldgIdSetRef.current.has(id)) {
+              bmaBldgIdSetRef.current.add(id);
+              bmaBldgsMasterRef.current.push(f);
+            }
+          }
+          const bSrc = map.getSource("bma-buildings-2569") as maplibregl.GeoJSONSource | undefined;
+          bSrc?.setData({ type: "FeatureCollection", features: bmaBldgsMasterRef.current });
+          setFocusRingStats((prev) => ({
+            ...prev,
+            totalBldgs: bldgIndexRef.current?.buildings.length ?? prev.totalBldgs,
+          }));
+          rebuildFocusRingContext.current();
+        }
+      };
+
+      map.on("zoom", syncZoomLod);
+      map.on("moveend", () => {
+        syncZoomLod();
+        void streamViewportBmaTile();
+      });
+
       setMapReady(true);
       rebuildFocusRingContext.current();
       rebuildConceptScene.current();
@@ -1240,53 +1564,143 @@ export function BangkokViewport3D({
     st.contextBundle?.updateSun(hourOfDay);
 
     const sun = computeSunState(hourOfDay);
-    if (st.sunLight) {
-      st.sunLight.position.copy(sun.sunDir).multiplyScalar(220);
-      st.sunLight.color.copy(sun.sunColor);
+    for (const sLight of st.sunLights) {
+      sLight.position.copy(sun.sunDir).multiplyScalar(220);
+      sLight.color.copy(sun.sunColor);
     }
-    if (st.hemiLight) {
-      st.hemiLight.color.copy(sun.skyColor);
+    for (const hLight of st.hemiLights) {
+      hLight.color.copy(sun.skyColor);
     }
     mapRef.current?.triggerRepaint();
   }, [mapReady, palette, hourOfDay]);
 
-  // Instant zero-rebuild click-to-hide + hide-all context sync + underground rail + living pedestrians anchor!
+  // Unified 3-Tier LOD Mode override sync (AUTO | LOD 0 | LOD 1 | LOD 2)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const nextTier = resolveLodTierWithHysteresis(map.getZoom(), activeLodTierRef.current, lodMode);
+    if (nextTier !== activeLodTierRef.current) {
+      activeLodTierRef.current = nextTier;
+      setActiveLodTier(nextTier);
+    }
+  }, [lodMode, mapReady]);
+
+  // Consistent Cross-Asset Enforcement of Unified 3-Tier LOD (Buildings, Terrain, Transit, Zoning, Urban Life)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const st = threeStateRef.current;
+    const prof = LOD_PROFILES[activeLodTier];
+
+    // 1. Buildings (LOD 0 skyline vs LOD 1 BMA 2569 vs LOD 2 Three.js Ubershader)
+    st.contextBundle?.setHiddenIds(hiddenBuildingIds);
+    st.contextGroup.visible = !hideAllContext && prof.threeFocusRingEnabled;
+
+    // 2. Transit & Infrastructure (LOD 0/1 metro corridors vs LOD 2 3D viaducts/tubes)
+    st.infraGroup.visible = showInfra && !hideAllContext && prof.threeInfraDetailEnabled;
+    st.undergroundGroup.visible = showUndergroundRail && prof.threeInfraDetailEnabled;
+    if (map.getLayer("metro-transit-elevated")) {
+      map.setLayoutProperty("metro-transit-elevated", "visibility", showInfra ? "visible" : "none");
+    }
+    if (map.getLayer("metro-transit-underground")) {
+      const showMetroUg = showUndergroundRail || activeLodTier <= 1;
+      map.setLayoutProperty("metro-transit-underground", "visibility", showMetroUg ? "visible" : "none");
+      map.setPaintProperty(
+        "metro-transit-underground",
+        "line-opacity",
+        showUndergroundRail ? 0.95 : 0.42
+      );
+    }
+
+    // 3. Terrain (30m AWS Terrarium DEM Hillshade across Chao Phraya basin & outskirts — keeps 3D depth plane exact!)
+    if (map.getLayer("bangkok-hillshade")) {
+      map.setLayoutProperty("bangkok-hillshade", "visibility", showTerrain ? "visible" : "none");
+      map.setPaintProperty("bangkok-hillshade", "hillshade-exaggeration", prof.demHillshadeOpacity);
+    }
+
+    // 4. Metropolitan 50-District Zoning (607 BMA B.E. 2556 polygons)
+    if (map.getLayer("metro-zoning-fill")) {
+      map.setLayoutProperty("metro-zoning-fill", "visibility", showMetroZoning ? "visible" : "none");
+      map.setPaintProperty("metro-zoning-fill", "fill-opacity", prof.metroZoningFillOpacity * mapOpacity);
+    }
+    if (map.getLayer("metro-zoning-line")) {
+      map.setLayoutProperty("metro-zoning-line", "visibility", showMetroZoning ? "visible" : "none");
+    }
+
+    // 5. Urban Life (Paused at LOD 0, active at LOD 1/2)
+    st.livingGroup.visible = showLife && !hideAllContext && prof.livingAerialEnabled;
+    map.triggerRepaint();
+  }, [
+    mapReady,
+    activeLodTier,
+    hiddenBuildingIds,
+    hideAllContext,
+    showInfra,
+    showUndergroundRail,
+    showLife,
+    showTerrain,
+    showMetroZoning,
+    mapOpacity,
+  ]);
+
+  // Rebuild Three.js focus-ring buildings & pedestrian anchor ONLY when geometry/LOD/site/hide inputs change
   useEffect(() => {
     if (!mapReady) return;
     const st = threeStateRef.current;
-    st.contextBundle?.setHiddenIds(hiddenBuildingIds);
-    st.contextGroup.visible = !hideAllContext;
-    st.infraGroup.visible = showInfra && !hideAllContext;
-    st.undergroundGroup.visible = showUndergroundRail;
-    st.livingGroup.visible = showLife && !hideAllContext;
     if (st.livingBundle) {
       const centerUtm = lngLatToAnchoredUtm(result.originLngLat);
       const plotUtm = plot.polygonLngLat.map((p) => lngLatToAnchoredUtm(p));
       st.livingBundle.setPedestrianCenter(centerUtm, plotUtm);
     }
     rebuildFocusRingContext.current();
-  }, [mapReady, hiddenBuildingIds, hideAllContext, showInfra, showUndergroundRail, showLife, plot.id, plot.polygonLngLat, result.originLngLat]);
+  }, [
+    mapReady,
+    activeLodTier,
+    hiddenBuildingIds,
+    hideAllContext,
+    plot.id,
+    plot.polygonLngLat,
+    result.originLngLat,
+  ]);
 
-  // Living 3D Animation Loop (birds + Bangkok cars + MRT Blue/Purple trains + strolling pedestrians)
-  // Throttled cleanly to ~30fps, zero work when paused or tab hidden!
+  // Living 3D Animation Loop (Adaptive pacing: 25fps on real GPUs, yields cleanly on slow software WebGL!)
   useEffect(() => {
-    if (!mapReady || !showLife || hideAllContext) return;
-    let rafId = 0;
-    let lastTick = 0;
+    if (!mapReady || !showLife || hideAllContext || activeLodTier === 0) return;
+    let rafId1 = 0;
+    let rafId2 = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
     const t0 = performance.now();
-    const step = (now: number) => {
-      rafId = requestAnimationFrame(step);
-      if (document.hidden || now - lastTick < 50) return;
-      lastTick = now;
-      const st = threeStateRef.current;
-      if (st.livingBundle) {
-        st.livingBundle.update((now - t0) / 1000);
-        mapRef.current?.triggerRepaint();
+    const tick = () => {
+      if (cancelled) return;
+      const start = performance.now();
+      if (!document.hidden) {
+        const st = threeStateRef.current;
+        if (st.livingBundle) {
+          st.livingBundle.update((start - t0) / 1000);
+          mapRef.current?.triggerRepaint();
+        }
       }
+      // Measure true end-to-end paint duration across two animation frames
+      rafId1 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        rafId2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          const frameMs = performance.now() - start;
+          const delayMs =
+            frameMs > 120 ? Math.min(2000, Math.round(frameMs * 2.4)) : 40;
+          timerId = setTimeout(tick, delayMs);
+        });
+      });
     };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [mapReady, showLife, hideAllContext]);
+    timerId = setTimeout(tick, 60);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId1);
+      cancelAnimationFrame(rafId2);
+      if (timerId !== null) clearTimeout(timerId);
+    };
+  }, [mapReady, showLife, hideAllContext, activeLodTier]);
 
   // Ground Map Opacity / Underground X-Ray Mode: fades MapLibre surface layers cleanly to reveal B1-B3 below z = 0!
   useEffect(() => {
@@ -1298,6 +1712,8 @@ export function BangkokViewport3D({
       if (
         layer.id === "bangkok-envelope-three" ||
         layer.id === "bma-buildings-3d" ||
+        layer.id === "metro-buildings-3d" ||
+        layer.id === "metro-zoning-fill" ||
         layer.id === "road-frontage-line" ||
         layer.id === "zoning-p3-outline" ||
         layer.id === "bma-parcels-line"
@@ -1313,9 +1729,13 @@ export function BangkokViewport3D({
               ? 0.08
               : layer.id === "zoning-p3-fill"
                 ? 0.055
-                : layer.id === "bma-road-curbs-fill"
-                  ? 0.68
-                  : 0.9;
+                : layer.id === "bangkok-tropical-parks"
+                  ? 0.48
+                  : layer.id === "bangkok-tropical-canopy"
+                    ? 0.42
+                    : layer.id === "bma-road-curbs-fill"
+                      ? 0.68
+                      : 0.9;
           map.setPaintProperty(layer.id, "fill-opacity", base * mapOpacity);
         } else if (layer.type === "raster") {
           map.setPaintProperty(layer.id, "raster-opacity", 0.88 * mapOpacity);
@@ -1494,6 +1914,29 @@ export function BangkokViewport3D({
     }
   }, [showDraft4, showSatellite, showBmaMapOverlay, showUndergroundRail, showParcels, mapReady]);
 
+  const detectMetroZoneAtLngLat = (pt: LngLat): { zoneCode: ZoneCode; subzone: string } | undefined => {
+    const feats = metroZoningFeaturesRef.current;
+    for (const f of feats) {
+      const g = f.geometry;
+      if (!g) continue;
+      const rings: number[][][] =
+        g.type === "Polygon"
+          ? [g.coordinates[0]]
+          : g.type === "MultiPolygon"
+            ? g.coordinates.map((poly) => poly[0])
+            : [];
+      for (const ring of rings) {
+        if (pointInPolygon(pt, ring as [number, number][])) {
+          const p = (f.properties ?? {}) as Record<string, unknown>;
+          const z = normalizeZoneCode(String(p.z ?? "พ.3"));
+          const sub = String(p.sub ?? z);
+          return { zoneCode: z, subzone: sub };
+        }
+      }
+    }
+    return undefined;
+  };
+
   const finishDrawing = () => {
     const pts = drawPtsRef.current;
     const map = mapRef.current;
@@ -1503,10 +1946,14 @@ export function BangkokViewport3D({
     if (pts.length >= 3) {
       const snapped = snapBestRoadEdge(pts, bmaRoadsRef.current);
       const transitM = computeNearestTransitM(pts);
+      const cLng = pts.reduce((a, b) => a + b[0], 0) / pts.length;
+      const cLat = pts.reduce((a, b) => a + b[1], 0) / pts.length;
+      const detectedZone = detectMetroZoneAtLngLat([cLng, cLat]);
       onUpdatePolygon(pts, {
         isDragging: false,
         autoSnapRoad: snapped,
         transitDistanceM: transitM,
+        detectedZone,
       });
     }
     drawPtsRef.current = [];
@@ -1538,6 +1985,7 @@ export function BangkokViewport3D({
 
   const resetCamera = () => {
     setIsTopDown(false);
+    setLodMode("auto");
     mapRef.current?.flyTo({
       center: result.originLngLat,
       zoom: 17.35,
@@ -1547,32 +1995,43 @@ export function BangkokViewport3D({
     });
   };
 
+  const flyMetroOverview = () => {
+    setIsTopDown(false);
+    setLodMode("auto");
+    // z=13.15 sits cleanly inside LOD 0 (<13.6) AND >= OpenFreeMap building minzoom 13 so all Bangkok skyscrapers render in 3D!
+    mapRef.current?.flyTo({
+      center: [100.537, 13.738],
+      zoom: 13.15,
+      pitch: 58,
+      bearing: -18,
+      duration: 850,
+    });
+  };
+
   const handleSetMode = (mode: MapInteractionMode) => {
     onToggleDrawing(mode === "draw");
     setInteractionMode(mode);
   };
 
   const handleToggleUndergroundRail = () => {
-    setShowUndergroundRail((prev) => {
-      const next = !prev;
-      const map = mapRef.current;
-      if (next) {
-        if (mapOpacity > 0.7) setMapOpacity(0.36);
-        // Frame the Tao Poon <-> Bang Sue MRT underground tunnel portal & BL11 corridor clearly
-        if (map && map.getZoom() > 16.0) {
-          map.easeTo({
-            center: [100.5364, 13.8045],
-            zoom: 15.8,
-            pitch: 56,
-            bearing: -26,
-            duration: 600,
-          });
-        }
-      } else {
-        if (mapOpacity <= 0.4) setMapOpacity(1.0);
+    const next = !showUndergroundRail;
+    setShowUndergroundRail(next);
+    const map = mapRef.current;
+    if (next) {
+      if (mapOpacity > 0.7) setMapOpacity(0.36);
+      // Frame the Tao Poon <-> Bang Sue MRT underground tunnel portal & BL11 corridor clearly in LOD 2
+      if (map && map.getZoom() > 16.0) {
+        map.easeTo({
+          center: [100.5364, 13.8045],
+          zoom: 15.85,
+          pitch: 56,
+          bearing: -26,
+          duration: 500,
+        });
       }
-      return next;
-    });
+    } else if (mapOpacity <= 0.4) {
+      setMapOpacity(1.0);
+    }
   };
 
   const containerW = containerRef.current?.clientWidth ?? 900;
@@ -1643,6 +2102,8 @@ export function BangkokViewport3D({
         showInfra={showInfra}
         showUndergroundRail={showUndergroundRail}
         showBmaMapOverlay={showBmaMapOverlay}
+        showMetroZoning={showMetroZoning}
+        showTerrain={showTerrain}
         showParcels={showParcels}
         showLife={showLife}
         showDraft4={showDraft4}
@@ -1650,7 +2111,9 @@ export function BangkokViewport3D({
         showHandles={showHandles}
         mapOpacity={mapOpacity}
         isTopDown={isTopDown}
-        telemetryText={`${result.timings.totalMs.toFixed(1)}ms · ${drawCallCount} draws · ${renderLabel} · ${focusRingStats.count} bldgs · UTM 47N`}
+        activeLodTier={activeLodTier}
+        lodMode={lodMode}
+        telemetryText={`L${activeLodTier} · ${result.timings.totalMs.toFixed(1)}ms · ${drawCallCount} draws · ${focusRingStats.totalBldgs.toLocaleString("en-US")} BMA bldgs · UTM 47N`}
         onSetMode={handleSetMode}
         onFinishDrawing={finishDrawing}
         onCancelDrawing={cancelDrawing}
@@ -1663,6 +2126,8 @@ export function BangkokViewport3D({
         onToggleInfra={() => setShowInfra((v) => !v)}
         onToggleUndergroundRail={handleToggleUndergroundRail}
         onToggleBmaMapOverlay={() => setShowBmaMapOverlay((v) => !v)}
+        onToggleMetroZoning={() => setShowMetroZoning((v) => !v)}
+        onToggleTerrain={() => setShowTerrain((v) => !v)}
         onToggleParcels={() => setShowParcels((v) => !v)}
         onToggleLife={() => setShowLife((v) => !v)}
         onToggleDraft4={onToggleDraft4}
@@ -1672,6 +2137,9 @@ export function BangkokViewport3D({
         onToggleXray={() => setMapOpacity((v) => (v < 0.7 ? 1.0 : 0.25))}
         onTogglePitch={togglePitch}
         onResetCamera={resetCamera}
+        onChangeLodMode={setLodMode}
+        onFlyMetroOverview={flyMetroOverview}
+        onSelectMetroDistrict={onSelectMetroDistrict}
       />
 
       {/* Contextual Site Warnings & Assembly Confirmation (Only shown when active) */}

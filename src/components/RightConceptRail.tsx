@@ -30,27 +30,62 @@ export function RightConceptRail({
   const { concepts, rules } = result;
   const active: ConceptDesign = concepts[activeConceptIndex] ?? concepts[0];
   const [showFloorTable, setShowFloorTable] = useState(false);
+  const totalRulesEvaluated = active.passCount + active.failCount;
+  const allRulesPass = active.compliant && active.failCount === 0;
 
   return (
-    <aside className="w-full lg:w-[360px] xl:w-[405px] shrink-0 border-l-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto h-full flex flex-col">
-      {/* CONCEPT SWITCHER (3 RESPONSIVE CONCEPTS) */}
-      <section className="p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold uppercase tracking-wider">
-            CONCEPT DESIGNS ({concepts.length})
-          </h2>
-          <div className="flex items-center gap-1.5">
+    <aside className="w-full max-w-full min-w-0 lg:w-[360px] xl:w-[405px] shrink-0 border-l-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto overflow-x-hidden h-full flex flex-col">
+      {/* CONCEPT SWITCHER (RESPONSIVE CONCEPTS) */}
+      <section className="p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <h2 className="text-base font-bold uppercase tracking-wider">
+              CONCEPT DESIGNS ({concepts.length})
+            </h2>
             <button
               type="button"
               onClick={onOpenBriefModal}
               data-testid="open-proforma-btn"
-              className="inline-flex items-center gap-1 px-2 py-1 border-2 border-[#0E0E0E] bg-[#D92B2B] text-white font-mono text-[10px] font-bold uppercase hover:bg-[#0E0E0E] transition-colors cursor-pointer"
+              title="Open 4-concept development economics: GDV, build cost, net profit & 2D architectural section"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 border-2 border-[#0E0E0E] bg-[#D92B2B] text-white font-mono text-[10px] font-bold uppercase hover:bg-[#0E0E0E] transition-colors cursor-pointer shrink-0"
             >
-              <FileSpreadsheet className="w-3 h-3" /> PRO-FORMA
+              <FileSpreadsheet className="w-3 h-3 shrink-0" />
+              <span>FINANCIAL BRIEF</span>
             </button>
-            <Badge variant={active.compliant ? "pass" : "fail"} className="text-xs">
-              {active.passCount} PASS · {active.failCount} FAIL
-            </Badge>
+          </div>
+
+          <p className="font-mono text-[10px] text-[#57554F] leading-snug break-words">
+            Economics &amp; Thai Building Law Compliance (B.E. 2556 / MR 55 / MR 33)
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                document
+                  .getElementById("legal-checklist-section")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              data-testid="compliance-summary-badge"
+              title="Jump to Bangkok Legal Compliance Checklist below"
+              className={`inline-flex items-center gap-1.5 border-2 border-[#0E0E0E] px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-opacity hover:opacity-90 ${
+                allRulesPass
+                  ? "bg-[#156E3B] text-white"
+                  : "bg-[#D92B2B] text-white"
+              }`}
+            >
+              {allRulesPass ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {allRulesPass
+                  ? `${active.passCount}/${totalRulesEvaluated} BKK LAW RULES PASS`
+                  : `${active.passCount}/${totalRulesEvaluated} RULES · ${active.failCount} FAIL`}
+              </span>
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-85" />
+            </button>
           </div>
         </div>
 
@@ -198,14 +233,17 @@ export function RightConceptRail({
 
       <Separator />
 
-      {/* 12-CLAUSE PASS/FAIL LEGAL CHECKLIST */}
-      <section className="p-5 space-y-3">
-        <div className="flex items-center justify-between">
+      {/* BANGKOK LEGAL COMPLIANCE CHECKLIST */}
+      <section
+        id="legal-checklist-section"
+        className="p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full scroll-mt-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
           <h2 className="text-base font-bold uppercase tracking-wider">
             LEGAL COMPLIANCE CHECKLIST
           </h2>
-          <span className="font-mono text-xs font-bold text-[#57554F]">
-            12 THAI CLAUSES
+          <span className="font-mono text-xs font-bold text-[#57554F] shrink-0">
+            {active.checklist.length} THAI CLAUSES
           </span>
         </div>
 

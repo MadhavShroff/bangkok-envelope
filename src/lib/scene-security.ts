@@ -96,6 +96,9 @@ export const ALLOWED_SCENE_LAYERS: Record<string, string> = {
   underground: "tao-poon-underground.geojson",
   busStops: "osm-bus-stops.geojson",
   transit: "transit-stations.geojson",
+  metroZoning: "bangkok-zoning-2556-metro.geojson",
+  metroTransit: "bangkok-transit-metro.geojson",
+  cbdBuildings: "bangkok-cbd-buildings.geojson",
 };
 
 const gzipCache = new Map<string, Buffer>();
@@ -105,6 +108,21 @@ const gzipCache = new Map<string, Buffer>();
  * per-request XOR-masked binary frame: [4-byte magic 'BK3D'][32-byte pad][XOR'd gzip bytes].
  * Prevents direct file downloads, raw JSON DevTools dumps, and trivial scraping.
  */
+export function packJsonAsProtectedFrame(obj: unknown): Uint8Array {
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(obj), "utf-8"), { level: 5 });
+  const mask = crypto.randomBytes(32);
+  const out = new Uint8Array(4 + 32 + gz.length);
+  out[0] = 0x42;
+  out[1] = 0x4b;
+  out[2] = 0x33;
+  out[3] = 0x44;
+  out.set(mask, 4);
+  for (let i = 0; i < gz.length; i++) {
+    out[36 + i] = gz[i] ^ mask[i & 31];
+  }
+  return out;
+}
+
 export function buildProtectedBinaryFrame(layerKey: string): Uint8Array | null {
   const filename = ALLOWED_SCENE_LAYERS[layerKey];
   if (!filename) return null;

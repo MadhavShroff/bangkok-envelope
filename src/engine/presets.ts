@@ -196,6 +196,93 @@ export const PRESET_PLOTS: PlotInput[] = [
   },
 ];
 
+/**
+ * Mainland Bangkok Metropolitan CBD & Outskirt Hero Sites (enacted B.E. 2556 zoning):
+ * Lets users jump across downtown Silom/Sathorn (พ.5-6 FAR 10:1), Asoke/Sukhumvit (พ.5-3 FAR 10:1),
+ * and Outer East Bang Na (ย.7-28 FAR 5:1) with live-streamed BMA BUILDING_2569 3D surroundings!
+ */
+export const METROPOLITAN_BANGKOK_SITES: PlotInput[] = [
+  {
+    id: "silom-chong-nonsi-p56",
+    name: "Silom / Chong Nonsi CBD (พ.5-6)",
+    subzone: "พ.5-6",
+    zoneCode: "พ.5",
+    draft4Preview: false,
+    // Clean foreground plot immediately SW of King Power MahaNakhon (313.9m) & Sathorn Square (173.9m)
+    polygonLngLat: [
+      [100.52735, 13.72215],
+      [100.5279, 13.72212],
+      [100.52794, 13.72262],
+      [100.52738, 13.72265],
+    ],
+    roadEdges: [
+      {
+        edgeIndex: 0,
+        roadWidthM: 32.0,
+        roadName: "Silom / Naradhiwas Corridor (ถนนสีลม-นราธิวาส)",
+        widthSource: "bma_road_width",
+      },
+    ],
+    buildingType: "office",
+    avgUnitSizeSqm: 55,
+    transitDistanceM: 120,
+    ruleToggles: { ...DEFAULT_RULE_TOGGLES },
+    farBonuses: { ...DEFAULT_FAR_BONUSES },
+  },
+  {
+    id: "asoke-sukhumvit-p53",
+    name: "Asoke / Sukhumvit Core (พ.5-3)",
+    subzone: "พ.5-3",
+    zoneCode: "พ.5",
+    draft4Preview: false,
+    polygonLngLat: [
+      [100.5608, 13.7368],
+      [100.5613, 13.73682],
+      [100.56128, 13.73732],
+      [100.56078, 13.73729],
+    ],
+    roadEdges: [
+      {
+        edgeIndex: 0,
+        roadWidthM: 30.0,
+        roadName: "Asok Montri / Sukhumvit 21 Rd (ถนนอโศกมนตรี)",
+        widthSource: "bma_road_width",
+      },
+    ],
+    buildingType: "mixed_use",
+    avgUnitSizeSqm: 52,
+    transitDistanceM: 140,
+    ruleToggles: { ...DEFAULT_RULE_TOGGLES },
+    farBonuses: { ...DEFAULT_FAR_BONUSES },
+  },
+  {
+    id: "bangna-outer-y728",
+    name: "Bang Na Outer Corridor (ย.7-28)",
+    subzone: "ย.7-28",
+    zoneCode: "ย.7",
+    draft4Preview: false,
+    polygonLngLat: [
+      [100.6042, 13.6678],
+      [100.60485, 13.6678],
+      [100.60485, 13.66835],
+      [100.6042, 13.66835],
+    ],
+    roadEdges: [
+      {
+        edgeIndex: 0,
+        roadWidthM: 36.0,
+        roadName: "Debaratna / Bang Na–Trat Rd (ถนนเทพรัตน)",
+        widthSource: "bma_road_width",
+      },
+    ],
+    buildingType: "condo",
+    avgUnitSizeSqm: 44,
+    transitDistanceM: 490,
+    ruleToggles: { ...DEFAULT_RULE_TOGGLES },
+    farBonuses: { ...DEFAULT_FAR_BONUSES },
+  },
+];
+
 export interface NeighborhoodCoverageRow {
   id: string;
   name: string;

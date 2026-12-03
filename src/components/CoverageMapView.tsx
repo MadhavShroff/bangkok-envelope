@@ -65,63 +65,95 @@ export function CoverageMapView() {
   }, []);
 
   return (
-    <div className="p-6 md:p-8 max-w-[1500px] mx-auto space-y-8 overflow-y-auto h-full">
-      <div className="border-b-2 border-[#0E0E0E] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <p className="font-mono text-sm font-bold uppercase tracking-widest text-[#D92B2B]">
+    <div className="p-4 sm:p-6 md:p-8 max-w-[1500px] w-full mx-auto space-y-6 md:space-y-8 overflow-y-auto overflow-x-hidden h-full">
+      <div className="border-b-2 border-[#0E0E0E] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4 min-w-0">
+        <div className="min-w-0">
+          <p className="font-mono text-xs sm:text-sm font-bold uppercase tracking-widest text-[#D92B2B] break-words">
             02 // AUTHORITATIVE DATASET DATES, DATUM & BANGKOK COVERAGE AUDIT
           </p>
-          <h2 className="text-4xl md:text-5xl font-bold uppercase tracking-tight mt-1">
+          <h2 className="text-2xl sm:text-4xl md:text-5xl font-bold uppercase tracking-tight mt-1 break-words">
             DATA FRESHNESS, UTM 47N & SOURCES
           </h2>
         </div>
-        <Badge variant="pass" className="text-sm py-1.5 px-4 self-start md:self-auto">
+        <Badge
+          variant="pass"
+          className="text-xs sm:text-sm py-1.5 px-3 sm:px-4 self-start md:self-auto max-w-full whitespace-normal leading-snug"
+        >
           EPSG:32647 UTM 47N · 100.0% BUILDING-IN-PARCEL ALIGNMENT
         </Badge>
       </div>
 
       {/* Authoritative Dataset Dates & Freshness Table (User-Required!) */}
       {provenance && (
-        <Card>
-          <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-2xl">
+        <Card className="min-w-0 max-w-full">
+          <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
+              <CardTitle className="text-lg sm:text-2xl leading-snug break-words">
                 RENDERED ENVIRONMENT DATASET DATES & PROVENANCE
               </CardTitle>
-              <p className="font-mono text-xs text-[#57554F] mt-1">
+              <p className="font-mono text-xs text-[#57554F] mt-1 break-words">
                 HERO ZONE: {provenance.heroZone} · DATUM: {provenance.datum} · SNAPSHOT:{" "}
                 {provenance.extractedAt}
               </p>
             </div>
-            <Badge variant="outline" className="font-mono text-xs self-start">
+            <Badge
+              variant="outline"
+              className="font-mono text-xs self-start max-w-full whitespace-normal leading-snug"
+            >
               {provenance.counts.parcelsTotal.toLocaleString("en-US")} PARCELS ·{" "}
               {provenance.counts.buildings2569.toLocaleString("en-US")} BLDGS ·{" "}
               {provenance.counts.elevatedWays} FLYOVERS/MRT
             </Badge>
           </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
-                  <th className="p-4">Rendered Layer</th>
-                  <th className="p-4">Dataset Date / Freshness</th>
-                  <th className="p-4">Authority</th>
-                  <th className="p-4">Endpoint / Source</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
-                {provenance.datasets.map((ds) => (
-                  <tr key={ds.layer} className="bg-[#FAF9F5]">
-                    <td className="p-4 font-bold">{ds.layer}</td>
-                    <td className="p-4 font-mono font-bold text-[#D92B2B] whitespace-nowrap">
-                      {ds.datasetDate}
-                    </td>
-                    <td className="p-4 text-xs">{ds.authority}</td>
-                    <td className="p-4 font-mono text-xs text-[#57554F]">{ds.source}</td>
+          <CardContent className="p-0">
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
+                    <th className="p-4">Rendered Layer</th>
+                    <th className="p-4">Dataset Date / Freshness</th>
+                    <th className="p-4">Authority</th>
+                    <th className="p-4">Endpoint / Source</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
+                  {provenance.datasets.map((ds) => (
+                    <tr key={ds.layer} className="bg-[#FAF9F5]">
+                      <td className="p-4 font-bold">{ds.layer}</td>
+                      <td className="p-4 font-mono font-bold text-[#D92B2B] whitespace-nowrap">
+                        {ds.datasetDate}
+                      </td>
+                      <td className="p-4 text-xs">{ds.authority}</td>
+                      <td className="p-4 font-mono text-xs text-[#57554F]">{ds.source}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Editorial Stacked List (No Fieldname Header / No JSON Keys) */}
+            <div
+              className="block md:hidden divide-y-2 divide-[#0E0E0E]"
+              data-testid="mobile-provenance-list"
+            >
+              {provenance.datasets.map((ds) => (
+                <article key={ds.layer} className="p-4 space-y-1.5 bg-[#FAF9F5]">
+                  <h4 className="text-sm font-bold text-[#0E0E0E] leading-snug break-words">
+                    {ds.layer}
+                  </h4>
+                  <p className="font-mono text-xs font-bold text-[#D92B2B] leading-snug break-words">
+                    {ds.datasetDate}
+                  </p>
+                  <p className="text-xs text-[#0E0E0E] leading-snug break-words">
+                    {ds.authority}
+                  </p>
+                  <p className="font-mono text-[11px] text-[#57554F] leading-snug break-all">
+                    {ds.source}
+                  </p>
+                </article>
+              ))}
+            </div>
           </CardContent>
         </Card>
       )}
@@ -183,17 +215,20 @@ export function CoverageMapView() {
 
       {/* Underground & Multi-Level Elevation Mathematical Deviance Audit */}
       {provenance?.undergroundDevianceAudit && (
-        <Card>
-          <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-2xl">
+        <Card className="min-w-0 max-w-full">
+          <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
+              <CardTitle className="text-lg sm:text-2xl leading-snug break-words">
                 SUBSURFACE &amp; ELEVATION MATHEMATICAL DEVIANCE AUDIT
               </CardTitle>
-              <p className="font-mono text-xs text-[#57554F] mt-1">
+              <p className="font-mono text-xs text-[#57554F] mt-1 break-all sm:break-words">
                 CROSS-CHECKED IN EPSG:32647 UTM 47N AGAINST OFFICIAL BMA CPUD_BASEMAP_2568/MAPSERVER/{`{1,3}`}
               </p>
             </div>
-            <Badge variant="pass" className="font-mono text-xs self-start">
+            <Badge
+              variant="pass"
+              className="font-mono text-xs self-start max-w-full whitespace-normal leading-snug"
+            >
               PORTAL GAP: {provenance.undergroundDevianceAudit.portalContinuity.viaductToPortalMaxGapM.toFixed(2)}M ·{" "}
               ELEVATED RMS: {provenance.undergroundDevianceAudit.osmVsBmaRailDeviance.elevatedBlueLine.rmsM.toFixed(2)}M
             </Badge>
@@ -241,8 +276,11 @@ export function CoverageMapView() {
               </div>
             </div>
 
-            <div className="overflow-x-auto border-2 border-[#0E0E0E]">
-              <table className="w-full text-left border-collapse">
+            <div className="overflow-x-auto border-2 border-[#0E0E0E] max-w-full">
+              <table
+                className="w-full text-left border-collapse"
+                data-testid="elevation-standards-table"
+              >
                 <thead>
                   <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-[11px] uppercase">
                     <th className="p-2.5">Infrastructure Structure</th>
@@ -270,54 +308,112 @@ export function CoverageMapView() {
       )}
 
       {/* Six-Neighborhood Empirical Coverage Matrix */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-2xl">
+      <Card className="min-w-0 max-w-full">
+        <CardHeader className="min-w-0">
+          <CardTitle className="text-lg sm:text-2xl leading-snug break-words">
             BANGKOK DISTRICT COVERAGE MATRIX (500 M RADIUS EMPIRICAL AUDIT)
           </CardTitle>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
-                <th className="p-4">District / Study Site</th>
-                <th className="p-4">Official 2556 Zone</th>
-                <th className="p-4 text-right">BMA 2569 Heights</th>
-                <th className="p-4 text-right">OSM Heights</th>
-                <th className="p-4 text-right">OSM Parts</th>
-                <th className="p-4 text-right">Arterial Lanes</th>
-                <th className="p-4">KartaView Street</th>
-                <th className="p-4">Verdict</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
-              {BANGKOK_COVERAGE_MATRIX.map((row) => (
-                <tr
-                  key={row.id}
-                  className={
-                    row.id === "taopoon-p36"
-                      ? "bg-[#D92B2B]/10 font-bold"
-                      : "bg-[#FAF9F5]"
-                  }
-                >
-                  <td className="p-4 font-bold text-base">{row.name}</td>
-                  <td className="p-4 font-mono">{row.zoneExample}</td>
-                  <td className="p-4 text-right font-mono text-base font-bold text-[#156E3B]">
-                    {row.bma2569HeightPct.toFixed(1)}%
-                  </td>
-                  <td className="p-4 text-right font-mono">
-                    {row.osmHeightPct.toFixed(1)}%
-                  </td>
-                  <td className="p-4 text-right font-mono">{row.osmBuildingParts}</td>
-                  <td className="p-4 text-right font-mono">
-                    {row.arterialLanesPct.toFixed(1)}%
-                  </td>
-                  <td className="p-4 font-mono text-xs">{row.kartaviewPhotos}</td>
-                  <td className="p-4 text-xs max-w-[300px]">{row.verdict}</td>
+        <CardContent className="p-0">
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] font-mono text-xs uppercase">
+                  <th className="p-4">District / Study Site</th>
+                  <th className="p-4">Official 2556 Zone</th>
+                  <th className="p-4 text-right">BMA 2569 Heights</th>
+                  <th className="p-4 text-right">OSM Heights</th>
+                  <th className="p-4 text-right">OSM Parts</th>
+                  <th className="p-4 text-right">Arterial Lanes</th>
+                  <th className="p-4">KartaView Street</th>
+                  <th className="p-4">Verdict</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y-2 divide-[#0E0E0E] text-sm">
+                {BANGKOK_COVERAGE_MATRIX.map((row) => (
+                  <tr
+                    key={row.id}
+                    className={
+                      row.id === "taopoon-p36"
+                        ? "bg-[#D92B2B]/10 font-bold"
+                        : "bg-[#FAF9F5]"
+                    }
+                  >
+                    <td className="p-4 font-bold text-base">{row.name}</td>
+                    <td className="p-4 font-mono">{row.zoneExample}</td>
+                    <td className="p-4 text-right font-mono text-base font-bold text-[#156E3B]">
+                      {row.bma2569HeightPct.toFixed(1)}%
+                    </td>
+                    <td className="p-4 text-right font-mono">
+                      {row.osmHeightPct.toFixed(1)}%
+                    </td>
+                    <td className="p-4 text-right font-mono">{row.osmBuildingParts}</td>
+                    <td className="p-4 text-right font-mono">
+                      {row.arterialLanesPct.toFixed(1)}%
+                    </td>
+                    <td className="p-4 font-mono text-xs">{row.kartaviewPhotos}</td>
+                    <td className="p-4 text-xs max-w-[300px]">{row.verdict}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Editorial Stacked List (No Fieldname Header / No JSON Keys) */}
+          <div
+            className="block md:hidden divide-y-2 divide-[#0E0E0E]"
+            data-testid="mobile-coverage-list"
+          >
+            {BANGKOK_COVERAGE_MATRIX.map((row) => (
+              <article
+                key={row.id}
+                className={`p-4 space-y-2 ${
+                  row.id === "taopoon-p36" ? "bg-[#D92B2B]/10" : "bg-[#FAF9F5]"
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h4 className="text-base font-bold text-[#0E0E0E] leading-snug">
+                    {row.name}
+                  </h4>
+                  <span className="font-mono text-xs px-2 py-0.5 border border-[#0E0E0E] bg-[#FAF9F5] text-[#0E0E0E] leading-snug break-words max-w-full">
+                    {row.zoneExample}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 border-y border-[#0E0E0E]/20 py-2 font-mono text-xs">
+                  <div className="min-w-0">
+                    <span className="block font-bold text-[#156E3B]">
+                      {row.bma2569HeightPct.toFixed(1)}%
+                    </span>
+                    <span className="block text-[10px] text-[#57554F]">BMA 2569</span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block font-bold text-[#0E0E0E]">
+                      {row.osmHeightPct.toFixed(1)}%
+                    </span>
+                    <span className="block text-[10px] text-[#57554F]">
+                      OSM ({row.osmBuildingParts} parts)
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block font-bold text-[#0E0E0E]">
+                      {row.arterialLanesPct.toFixed(1)}%
+                    </span>
+                    <span className="block text-[10px] text-[#57554F]">Lanes</span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-[#0E0E0E] leading-relaxed break-words">
+                  {row.verdict}
+                </p>
+
+                <p className="text-[11px] font-mono text-[#57554F]">
+                  KartaView street imagery · {row.kartaviewPhotos}
+                </p>
+              </article>
+            ))}
+          </div>
         </CardContent>
       </Card>
     </div>
