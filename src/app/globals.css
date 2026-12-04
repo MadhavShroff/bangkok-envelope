@@ -84,6 +84,32 @@ body {
   transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
 }
 
+/* Larger invisible hit area around the 11px visible square, for mouse, touch and pen.
+   --hit-inset is set from script per handle: it grows the circle as far as the nearest neighbour
+   allows, so a halo never covers another handle's centre. Vertex handles sit above midpoint handles. */
+.bkk-vertex-handle {
+  z-index: 2;
+  touch-action: none;
+}
+
+.bkk-vertex-handle::after,
+.bkk-mid-handle::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1px * var(--hit-inset, 0));
+  border-radius: 50%;
+}
+
+.bkk-mid-handle {
+  z-index: 1;
+  touch-action: none;
+}
+
+.bkk-vertex-handle:hover,
+.bkk-vertex-handle:active {
+  z-index: 3;
+}
+
 .bkk-vertex-handle:hover {
   transform: scale(1.42);
   background: #d92b2b;

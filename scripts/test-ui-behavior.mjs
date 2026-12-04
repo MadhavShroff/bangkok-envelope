@@ -307,6 +307,59 @@ async function run() {
         { polling: 100, timeout: 10000 }
       );
 
+      // 5b-2. Handle hit area: every vertex grabs from beyond its 11px square, and a drag from 4px
+      // off-centre (outside the old 5.5px half-size) reshapes the plot.
+      {
+        const hits = await page.evaluate(() =>
+          [...document.querySelectorAll(".bkk-vertex-handle")].map((el) => {
+            const r = el.getBoundingClientRect();
+            const cx = r.x + r.width / 2;
+            const cy = r.y + r.height / 2;
+            let reach = 0;
+            for (let d = 1; d < 60; d++) {
+              if (document.elementFromPoint(cx + d, cy) === el) reach = d;
+              else if (reach && d - reach > 1) break;
+            }
+            return { reach, centreOwn: document.elementFromPoint(cx, cy) === el };
+          })
+        );
+        assert.ok(
+          hits.every((h) => h.centreOwn),
+          "Every vertex handle must own its own centre point (no halo covers another handle)"
+        );
+        assert.ok(
+          hits.some((h) => h.reach >= 10),
+          `At least one vertex needs a hit radius of 10px or more (was 5.5px); got ${JSON.stringify(hits.map((h) => h.reach))}`
+        );
+        const box0 = await page.locator(".bkk-vertex-handle").first().boundingBox();
+        const next0 = await page.locator(".bkk-vertex-handle").nth(1).boundingBox();
+        const edge0 = Math.hypot(box0.x - next0.x, box0.y - next0.y);
+        const gx = box0.x + box0.width / 2;
+        const gy = box0.y + box0.height / 2 - 4;
+        await page.mouse.move(gx, gy);
+        await page.mouse.down();
+        await page.mouse.move(gx + 40, gy + 25, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForTimeout(500);
+        const box1 = await page.locator(".bkk-vertex-handle").first().boundingBox();
+        const next1 = await page.locator(".bkk-vertex-handle").nth(1).boundingBox();
+        const edge1 = Math.hypot(box1.x - next1.x, box1.y - next1.y);
+        assert.ok(
+          Math.abs(edge1 - edge0) > 8,
+          `A drag started 4px off-centre must reshape the plot (edge ${edge0.toFixed(0)}px -> ${edge1.toFixed(0)}px)`
+        );
+        // Restore the plot: later tests assume the original 1,452 m2 hero parcel.
+        const back = await page.locator(".bkk-vertex-handle").first().boundingBox();
+        const bx = back.x + back.width / 2;
+        const by = back.y + back.height / 2;
+        await page.mouse.move(bx, by);
+        await page.mouse.down();
+        await page.mouse.move(bx - 40, by - 25, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForTimeout(500);
+        console.log(`  hit radii ${JSON.stringify(hits.map((h) => h.reach))} px · off-centre drag moved the edge ${edge0.toFixed(0)}->${edge1.toFixed(0)} px`);
+      }
+
       // 5c. Cursor-tracking hover tooltip across real BMA buildings & Chanote parcels
 
       let firstHit = null;

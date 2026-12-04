@@ -287,6 +287,7 @@ export function BangkokViewport3D({
 
   const markersRef = useRef<Marker[]>([]);
   const midMarkersRef = useRef<Marker[]>([]);
+  const hitAreaUpdateRef = useRef<() => void>(() => {});
   const markerPlotIdRef = useRef<string>("");
   const bmaRoadsRef = useRef<BmaRoadFeature[]>([]);
   // Surveyed parcel rings by fid: picking never uses the simplified/quantized rendered tile geometry.
@@ -1938,6 +1939,7 @@ export function BangkokViewport3D({
           midMarkersRef.current[i].setLngLat([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]);
         }
       }
+      hitAreaUpdateRef.current();
       return;
     }
 
@@ -1946,6 +1948,36 @@ export function BangkokViewport3D({
     midMarkersRef.current.forEach((m) => m.remove());
     midMarkersRef.current = [];
     markerPlotIdRef.current = plot.id;
+
+    // Grow each handle's invisible hit circle to the room its nearest neighbour leaves (screen px).
+    const HANDLE_HALF_PX = 5.5;
+    const MAX_VERTEX_HIT_PX = 22;
+    const MAX_MID_HIT_PX = 12;
+    const updateHitAreas = () => {
+      const vs = markersRef.current;
+      const pts = vs.map((m) => map.project(m.getLngLat()));
+      const mids = midMarkersRef.current;
+      const midPts = mids.map((m) => map.project(m.getLngLat()));
+      const room = (p: { x: number; y: number }, others: { x: number; y: number }[], self: number) => {
+        let min = Infinity;
+        others.forEach((o, k) => {
+          if (k !== self) min = Math.min(min, Math.hypot(p.x - o.x, p.y - o.y));
+        });
+        return min;
+      };
+      vs.forEach((m, i) => {
+        // Vertex handles sit above midpoint handles, so only other vertices limit the circle.
+        // 0.7 x gap keeps a neighbour's centre outside this circle; hover raises the hovered one.
+        const radius = Math.min(MAX_VERTEX_HIT_PX, Math.max(HANDLE_HALF_PX, room(pts[i], pts, i) * 0.7));
+        m.getElement().style.setProperty("--hit-inset", String(Math.round(radius - HANDLE_HALF_PX)));
+      });
+      mids.forEach((m, i) => {
+        const nearest = Math.min(room(midPts[i], pts, -1), room(midPts[i], midPts, i));
+        const radius = Math.min(MAX_MID_HIT_PX, Math.max(HANDLE_HALF_PX, nearest / 2 - 0.5));
+        m.getElement().style.setProperty("--hit-inset", String(Math.round(radius - HANDLE_HALF_PX)));
+      });
+    };
+    hitAreaUpdateRef.current = updateHitAreas;
 
     plot.polygonLngLat.forEach((coord, idx) => {
       const el = document.createElement("div");
@@ -2028,7 +2060,19 @@ export function BangkokViewport3D({
         midMarkersRef.current.push(mm);
       }
     }
+    updateHitAreas();
   }, [mapReady, plot.id, plot.polygonLngLat, plot.roadEdges, interactionMode, showHandles]);
+
+  // Hit areas depend on screen spacing, so they follow zoom.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const onZoom = () => hitAreaUpdateRef.current();
+    map.on("zoom", onZoom);
+    return () => {
+      map.off("zoom", onZoom);
+    };
+  }, [mapReady]);
 
   // Smoothly fly camera when user switches preset or selects a parcel
   useEffect(() => {
