@@ -10,6 +10,7 @@ import {
   ensureCCW,
 } from "./geo";
 import { computeSunState } from "./building-mesh-builder";
+import { presentationCornerRadius, roundRingCorners, smoothEdgeNormals } from "./rounding";
 
 export type BuildingArchKind =
   | "shophouse"
@@ -911,6 +912,41 @@ export function buildContextBuildingsMesh(
     pushTri(q0, q2, q3, nx, ny, nz, uv0, uv2, uv3, rc, meta, styleVal);
   };
 
+  /** Wall quad with separate start/end normals so rounded corners shade smoothly. */
+  const pushWallQuadSmooth = (
+    q0: [number, number, number],
+    q1: [number, number, number],
+    q2: [number, number, number],
+    q3: [number, number, number],
+    n0: Vec2,
+    n1: Vec2,
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+    uv3: [number, number],
+    rc: [number, number, number],
+    meta: [number, number, number, number],
+    styleVal: number
+  ) => {
+    const tri = (
+      a: [number, number, number], b: [number, number, number], c: [number, number, number],
+      na: Vec2, nb: Vec2, nc: Vec2,
+      ua: [number, number], ub: [number, number], uc: [number, number]
+    ) => {
+      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      normals.push(na[0], na[1], 0, nb[0], nb[1], 0, nc[0], nc[1], 0);
+      uvs.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
+      roofColors.push(rc[0], rc[1], rc[2], rc[0], rc[1], rc[2], rc[0], rc[1], rc[2]);
+      for (let k = 0; k < 3; k++) metas.push(meta[0], meta[1], meta[2], meta[3]);
+      styles.push(styleVal, styleVal, styleVal);
+    };
+    tri(q0, q1, q2, n0, n1, n1, uv0, uv1, uv2);
+    tri(q0, q2, q3, n0, n1, n0, uv0, uv2, uv3);
+  };
+
+  // Presentation corner radius of the building being emitted (0 = keep sharp).
+  let curRoundR = 0;
+
   const pushCapMain = (
     ring: Vec2[],
     z: number,
@@ -956,7 +992,7 @@ export function buildContextBuildingsMesh(
   };
 
   const extrudeRingTier = (
-    ring: Vec2[],
+    ringIn: Vec2[],
     z0: number,
     z1: number,
     rc: [number, number, number],
@@ -964,6 +1000,8 @@ export function buildContextBuildingsMesh(
     styleVal: number,
     opts?: { wallUvOverride?: number; capTop?: boolean; topUvCode?: number; capBot?: boolean }
   ) => {
+    const ring = curRoundR > 0 ? roundRingCorners(ringIn, curRoundR) : ringIn;
+    const vNormals = curRoundR > 0 ? smoothEdgeNormals(ring) : null;
     const n = ring.length;
     let perimU = 0;
     const uvOvr = opts?.wallUvOverride;
@@ -980,6 +1018,19 @@ export function buildContextBuildingsMesh(
       const u1 = uvOvr !== undefined ? uvOvr : perimU + segLen;
       perimU += segLen;
 
+      if (vNormals) {
+        pushWallQuadSmooth(
+          [p0[0], p0[1], z0],
+          [p1[0], p1[1], z0],
+          [p1[0], p1[1], z1],
+          [p0[0], p0[1], z1],
+          vNormals[i][0],
+          vNormals[i][1],
+          [u0, z0], [u1, z0], [u1, z1], [u0, z1],
+          rc, meta, styleVal
+        );
+        continue;
+      }
       pushQuadMain(
         [p0[0], p0[1], z0],
         [p1[0], p1[1], z0],
@@ -999,8 +1050,8 @@ export function buildContextBuildingsMesh(
   };
 
   const extrudeTaperedTier = (
-    ringBot: Vec2[],
-    ringTop: Vec2[],
+    ringBotIn: Vec2[],
+    ringTopIn: Vec2[],
     z0: number,
     z1: number,
     rc: [number, number, number],
@@ -1008,9 +1059,12 @@ export function buildContextBuildingsMesh(
     styleVal: number,
     topUvCode = -1
   ) => {
+    // Same rounding on both rings keeps them index-aligned (every corner emits segs+1 points).
+    const ringBot = curRoundR > 0 ? roundRingCorners(ringBotIn, curRoundR) : ringBotIn;
+    const ringTop = curRoundR > 0 ? roundRingCorners(ringTopIn, curRoundR) : ringTopIn;
     const n = ringBot.length;
     if (n !== ringTop.length || n < 3) {
-      extrudeRingTier(ringTop, z0, z1, rc, meta, styleVal, { topUvCode });
+      extrudeRingTier(ringTopIn, z0, z1, rc, meta, styleVal, { topUvCode });
       return;
     }
     let perimU = 0;
@@ -1168,6 +1222,10 @@ export function buildContextBuildingsMesh(
     const h = b.heightM;
     const ring = b.ringUtm;
     const nameLower = b.name.toLowerCase();
+    {
+      const o = computeBuildingOBB(ring);
+      curRoundR = presentationCornerRadius(h, 2 * Math.min(o.halfU, o.halfV));
+    }
 
     // Deterministic style archetype & material palette seeded from building id (0..4)
     const detStyle = Math.abs(b.id) % 5;

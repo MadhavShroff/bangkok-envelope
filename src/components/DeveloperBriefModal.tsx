@@ -59,12 +59,14 @@ function getDistrictBenchmark(plot: PlotInput): {
 }
 
 function computeProForma(plot: PlotInput, c: ConceptDesign) {
-  const sellableRatio = plot.buildingType === "office" ? 0.82 : 0.78;
+  // Detached dwellings sell (almost) their whole floor area; towers sell net of cores/corridors.
+  const isDwelling = c.family === "house" || c.family === "estate";
+  const sellableRatio = isDwelling ? 0.95 : plot.buildingType === "office" ? 0.82 : 0.78;
   const sellableNlaSqm = c.netUsableSqm * sellableRatio;
   const bench = getDistrictBenchmark(plot);
 
   const pricePerSqmThb =
-    plot.buildingType === "condo"
+    plot.buildingType === "condo" || isDwelling
       ? bench.condoThb
       : plot.buildingType === "hotel"
         ? bench.hotelThb
@@ -72,7 +74,7 @@ function computeProForma(plot: PlotInput, c: ConceptDesign) {
           ? bench.officeThb
           : bench.mixedThb;
 
-  const aboveCostPerSqm = c.isHighRise ? 33_500 : 24_500;
+  const aboveCostPerSqm = c.isHighRise ? 33_500 : isDwelling ? 21_000 : 24_500;
   const basementGfa = c.basements.reduce((s, b) => s + b.areaSqm, 0);
   const basementCostPerSqm = 38_000; // Bangkok soft-clay diaphragm wall excavation
 
@@ -241,7 +243,7 @@ export function DeveloperBriefModal({
 
         {/* Scrollable Body */}
         <div className="p-6 overflow-y-auto space-y-6">
-          {/* 1. 4-Concept Side-by-Side Pro-Forma Table */}
+          {/* 1. Side-by-Side Pro-Forma Table for every feasible concept */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold uppercase tracking-wider">

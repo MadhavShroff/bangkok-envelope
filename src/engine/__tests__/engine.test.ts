@@ -88,14 +88,21 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
       expect(res.rules.zoneCode).toBe("พ.3");
       expect(res.rules.baseFar).toBe(7.0);
       expect(res.rules.osrPct).toBe(4.5);
-      expect(res.concepts.length).toBe(4);
-      // Verify strictly unique concept IDs & 01/ 02/ 03/ 04/ numbering
+      // 8 typologies in fixed 01..08 order; every feasible one is generated exactly once
+      expect(res.typologies.map((t) => t.number)).toEqual(["01", "02", "03", "04", "05", "06", "07", "08"]);
+      const feasible = res.typologies.filter((t) => t.feasible);
+      expect(res.concepts.length).toBe(feasible.length);
       const uniqueIds = new Set(res.concepts.map((c) => c.id));
-      expect(uniqueIds.size).toBe(4);
-      expect(res.concepts[0].name.startsWith("01 /")).toBe(true);
-      expect(res.concepts[1].name.startsWith("02 /")).toBe(true);
-      expect(res.concepts[2].name.startsWith("03 /")).toBe(true);
-      expect(res.concepts[3].name.startsWith("04 /")).toBe(true);
+      expect(uniqueIds.size).toBe(res.concepts.length);
+      for (const t of feasible) {
+        const c = res.concepts.find((x) => x.id === t.id)!;
+        expect(c).toBeDefined();
+        expect(c.name.startsWith(`${t.number} /`)).toBe(true);
+      }
+      // Tao Poon พ.3 always offers the max-yield, courtyard and both house typologies
+      for (const id of ["max_yield", "sub_threshold", "small_house", "large_house"]) {
+        expect(res.typologies.find((t) => t.id === id)?.feasible).toBe(true);
+      }
 
       for (const c of res.concepts) {
         const sumFloors = c.floors.reduce((acc, f) => acc + f.areaSqm, 0);
@@ -242,7 +249,8 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
       ],
     };
     const rBowtie = runFeasibilityHybridOpt(bowtie);
-    expect(rBowtie.concepts.length).toBe(4);
+    expect(rBowtie.concepts.length).toBe(rBowtie.typologies.filter((t) => t.feasible).length);
+    expect(rBowtie.concepts.length).toBeGreaterThanOrEqual(1);
     expect(rBowtie.rules.siteWarnings?.some((w) => w.includes("auto-repaired"))).toBe(true);
 
     const mega: PlotInput = {
@@ -594,7 +602,7 @@ describe("Bangkok Zone พ.3-6 Legal, UTM 47N Datum & Geometry Engine (v0.2)", (
         ? site.roadEdges.filter((r) => r.roadWidthM >= maxW - 0.1)
         : [];
 
-      expect(res.concepts.length).toBe(4);
+      expect(res.concepts.length).toBe(res.typologies.filter((t) => t.feasible).length);
       for (const concept of res.concepts) {
         // 1. ZERO building taller than its red legal envelope (highest point = roof deck + crown)
         expect(concept.topHeightM).toBeLessThanOrEqual(env.maxEnvelopeHeightM + 1e-3);

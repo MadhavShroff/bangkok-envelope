@@ -1,5 +1,6 @@
 import earcut from "earcut";
 import type {
+  ConceptStrategy,
   FeasibilityResult,
   PlotInput,
 } from "./types";
@@ -12,7 +13,10 @@ import {
 } from "./geo";
 import { evaluateBangkokRules } from "./bangkok-rules";
 import { computeAnalyticalEnvelope } from "./envelope-halfspace";
-import { generateResponsiveConcepts } from "./concept-generator";
+import {
+  generateConceptsWithTypologies,
+  generateResponsiveConcepts,
+} from "./concept-generator";
 import {
   applyPerEdgeSetbacks,
   clipByEdgeHalfPlane,
@@ -105,7 +109,7 @@ export function prepareLocalPlot(input: PlotInput) {
  */
 export function runFeasibilityHybridOpt(
   input: PlotInput,
-  options: { onlyStrategy?: "max_yield" | "terraced_courtyard" | "twin_skybridge" | "sub_threshold" } = {}
+  options: { onlyStrategy?: ConceptStrategy } = {}
 ): FeasibilityResult {
   const t0 = performance.now();
   const { originLngLat, plotCenterLocal, plotLocal, plotAnchoredUtm, mappedInput, siteWarnings } =
@@ -119,7 +123,7 @@ export function runFeasibilityHybridOpt(
   const envelope = computeAnalyticalEnvelope(mappedInput, plotLocal, rules);
   const t2 = performance.now();
 
-  const concepts = generateResponsiveConcepts(
+  const { concepts, typologies } = generateConceptsWithTypologies(
     mappedInput,
     plotLocal,
     rules,
@@ -129,9 +133,9 @@ export function runFeasibilityHybridOpt(
   const t3 = performance.now();
 
   const primaryConcept = concepts[0];
-  const summed = primaryConcept.floors.reduce((a, f) => a + f.areaSqm, 0);
+  const summed = primaryConcept ? primaryConcept.floors.reduce((a, f) => a + f.areaSqm, 0) : 0;
   const areaErrorPct =
-    primaryConcept.totalFarGfaSqm > 0
+    primaryConcept && primaryConcept.totalFarGfaSqm > 0
       ? (Math.abs(summed - primaryConcept.totalFarGfaSqm) /
           primaryConcept.totalFarGfaSqm) *
         100
@@ -144,6 +148,7 @@ export function runFeasibilityHybridOpt(
     plotAnchoredUtm,
     rules,
     envelope,
+    typologies,
     concepts,
     timings: {
       pipelineId: "P5_HYBRID_OPT",
@@ -153,7 +158,7 @@ export function runFeasibilityHybridOpt(
       totalMs: Number((t3 - t0).toFixed(3)),
       triangleCount: Math.round(envelope.positions.length / 9),
       edgeSegments: Math.round(envelope.edgePositions.length / 6),
-      floorCount: primaryConcept.floorCount,
+      floorCount: primaryConcept?.floorCount ?? 0,
       areaErrorPct,
     },
   };

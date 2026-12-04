@@ -12,11 +12,17 @@ An interactive browser-based 3D feasibility studio for **Bangkok Zone พ.3-6 (B
   - **LOD 2 (Architectural Hero, `zoom >= 15.8`, `0–220 m`):** Dynamically site-anchored (`< 0.5 mm` UTM 47N accuracy anywhere in Bangkok) Three.js Architectural Ubershader focus ring, 3D viaducts, piers, Ø `6.3 m` bored tunnels, exact 3D legal envelope, and full animated Bangkok street life.
 - **Select, Assemble, or Draw Any Plot Shape:** Click any of **2,833 real surveyed BMA `BMA_PARCEL_01` Chanote parcels** (`1,272` inside `พ.3-6`), teleport directly into **Silom CBD (`พ.5-6`)**, **Asoke (`พ.5-3`)**, **Bang Na (`ย.7-28`)**, or **All Bangkok (`ALL BKK`)**, merge adjacent parcels (`ASSEMBLE +` / `Shift+Click`), or draw arbitrary concave polygons anywhere in Bangkok with automatic `B.E. 2556` zone detection.
 - **Unified Anchored UTM 47N (`EPSG:32647`):** All parcels, buildings, road widths, elevated viaducts, and Three.js meshes project into one Anchored UTM 47N Cartesian frame (`Origin: 13.8068°N, 100.5326°E`) with meridian convergence rotation (`-0.3658°`, reducing 400 m N-S drift from `2.54 m` to `0.9 mm`). Zero road overlap, `0.00%` floor-area sum drift.
-- **Four Distinct Architectural Typologies (100% Legally Compliant):**
+- **Eight Typologies, Gated by Bangkok Law (`residential-typologies.ts`):** An 8-tile concept grid with low-poly turntable icons (Canvas 2D, one shared animation loop, no extra WebGL contexts). A typology is offered only when it is legal and fits the plot. A disabled tile has an info button. On hover, focus or tap, it lists each blocker: `LAW` (a statute) or `SITE` (the legal buildable envelope is too small), the clause, a plain-English reason and a link to the clause text.
   1. **`01 / MAX-YIELD TOWER`** — Sculpted parking podium + slender high-rise pushing FAR and 2:1 limits with rooftop infinity pool.
-  2. **`02 / PIXELATED SKY-TERRACE`** — MahaNakhon-inspired shifting cantilevered corner sky-gardens with concrete soffits and instanced tropical terrace plantings.
-  3. **`03 / TWIN-WING SKYBRIDGE`** — Dual cross-ventilated wings separated by a central breeze canyon, linked by an elevated glazed skybridge, with separate MEP crowns per wing.
-  4. **`04 / COURTYARD ATRIUM (<23M)`** — Carved U-shaped tropical garden courtyard staying `< 22.9 m` (and `< 80` units / `< 4,000 m²` Zero-EIA on inner sois) to drop the `6 m` fire perimeter to `2 m–3 m`.
+  2. **`02 / PIXELATED SKY-TERRACE`** — MahaNakhon-inspired shifting cantilevered corner sky-gardens (high-rise only).
+  3. **`03 / TWIN-WING SKYBRIDGE`** — Dual cross-ventilated wings linked by an elevated glazed skybridge (high-rise only).
+  4. **`04 / COURTYARD ATRIUM (<23M)`** — Carved U-shaped tropical garden courtyard staying `< 22.9 m`.
+  5. **`05 / SMALL HOUSE`** — Two-storey detached house with terracotta hip roof, deep eaves, single-storey L-annex, carport, driveway and garden terrace.
+  6. **`06 / LARGE FAMILY HOUSE`** — L-plan two-storey house with charcoal hip roofs around a pool garden with timber deck.
+  7. **`07 / ESTATE MANSION`** — Grand hall with flanking wings, long reflecting pool, two-tier Thai sala pavilion, forecourt and garage (needs ≥ 1 rai).
+  8. **`08 / GARDEN APARTMENTS`** — Walk-up blocks below 23 m over pilotis parking around a shared pool garden.
+  - **Legal gate (verified clause texts, B.E. 2556 Cl. 8–33):** 12 m height caps in `ย.1`, `ย.2`, `ก.1–ก.5` block every tower (for example the coastal `ก.3` zone); MR 33 Cl. 2 blocks high-rise on roads `< 10 m` or frontage `< 12 m`; apartment/condominium buildings are banned in `ย.1`, `ก.1–ก.4` and floor-area-capped in `ย.2–ย.7`, `พ.1–พ.3`, `อ.1–อ.3`, `ศ.1–ศ.2` (with the Cl. 36 road test and Cl. 37 500 m station test); `ส.` and military land (Cl. 3) give no private building right.
+  - **Residential geometry:** every wing is an oriented rectangle fitted inside the setback polygon *including its eaves*; ridges are capped by the zone height, the envelope ceiling and the MR 55 Cl. 44 2:1 plane at every roof corner; MR 55 Cl. 33 30% open space is enforced. Detached dwellings have no BMA 2544 parking minimum (not in the Cl. 83 list).
 - **Responsive Underground Parking (`B1–B3`) & Ground X-Ray Opacity:** Enforces **MR 50 Cl. 4 (`6.0 m` clear setback above AND below ground)** on high-rise/extra-large sites, models Bangkok soft-clay `B1–B3` excavation (`-3.2 m` to `-9.6 m`) with sloped entry ramps and structural column grids, and provides a live **Map Opacity / Underground X-Ray** slider in both the city map and Isolated 3D mode.
 - **Real 1:1 Surrounding Bangkok Context & Living Urban Scene:**
   - `0–280 m / 560 m` Focus Ring: **3,488 real BMA `BUILDING_2569` buildings** in Tao Poon plus **2,896 pre-warmed Silom/Asoke/Bang Na towers** and live-streamed **50-district BMA `BUILDING_2569`** tiles via `/api/bangkok-stream`, featuring landmark geometry (**King Power MahaNakhon `313.9 m`** pixelated voxel spiral, **Niche Pride `136.3 m`**, **Ideo Mobi `106.7 m`**) plus **5 deterministic geometric archetypes & 5 GLSL architectural facade palettes** (`aStyle`) for unknown tall towers (`>= 20 m`), LRU hysteresis, and click-to-hide (`< 0.05 ms`).
@@ -40,6 +46,10 @@ An interactive browser-based 3D feasibility studio for **Bangkok Zone พ.3-6 (B
 | Above & Below Ground Setbacks | Front (`0–6 m` by road width), side/rear (`2 m / 3 m`), high-rise/extra-large `6.0 m` clear loop **above and below ground** | MR 55 Cl. 41 & 50; MR 50 Cl. 4 |
 | Parking & 60 m² Cliff | Indoor podium & basement parking counts toward FAR; condo units `≥ 60 m²` jump to `1 stall / unit` | BMA 2544 Cl. 83–84 |
 | Permeable Open Space & EIA | `≥ 50%` of statutory open space as permeable soil; NEQA EIA triggers at `≥ 80` units or `≥ 4,000 m²` (condo/hotel) | B.E. 2556 Cl. 21; NEQA B.E. 2566 |
+| Apartment Buildings | Zone bans and floor-area caps for อาคารอยู่อาศัยรวม, with Cl. 36 road + frontage and Cl. 37 station tests | B.E. 2556 Cl. 8–32, 36, 37 |
+| Residential Open Space | Residential buildings keep ≥ 30% open space | MR 55 Cl. 33 |
+
+Clause texts were read on 2026-12-04 on the Building Inspectors Association mirror (`bsa.or.th`), because the official Royal Gazette and BMA hosts are behind a bot challenge. Each clause link in the app was checked (HTTP 200). Not verified: whether B.E. 2556 is still in force after its five-year term, and the Rattanakosin height ordinance behind the modelled 16 m `ศ.` cap.
 
 ---
 
@@ -101,7 +111,9 @@ src/
     polygon-ops.ts            # Analytic offsets, convexHullCCW, O(N) 2:1 clipper, sanitizer, union
     bangkok-rules.ts          # All-28-zone B.E. 2556 + MR 55/33/50 + BMA 2544 + NEQA EIA engine
     envelope-halfspace.ts     # Unified convex-hull 3D half-space legal envelope (0 overlap, 0 seam)
-    concept-generator.ts      # 4 creative typologies + strict crown containment + B1-B3 parking
+    concept-generator.ts      # Typologies 01–04 + the 8-typology orchestration and legal gating
+    residential-typologies.ts # Typologies 05–08, B.E. 2556 apartment caps, cited blockers & clause links
+    residential-mesh.ts       # Hip/gable/flat roofs, pools, decks, carports, Thai sala, boundary wall
     building-mesh-builder.ts  # GPU procedural facade shader, foliage, pool, underground 3D
     context-mesh-builder.ts   # Landmark & 5-archetype neighbor ubershader + 3D transit & railings
     living-scene.ts           # 437 city trees, 12 MRT trains, birds, LHT cars, EVE pedestrians
@@ -109,6 +121,7 @@ src/
     presets.ts                # 4 Tao Poon พ.3-6 Chanote presets + 3 Mainland Bangkok CBD presets
     __tests__/engine.test.ts  # 22 deterministic legal, 28-zone, parking, hull, containment, UTM & LOD tests
     __tests__/security-and-api.test.ts # 8 security utility & live API route hardening tests
+    __tests__/typologies.test.ts # 7 typology gating, clause-link and residential geometry tests
   lib/
     scene-security.ts         # Server HMAC signing, bounded rate limiter, true LRU + dedup, binary packer
     scene-client.ts           # Shared-promise session token fetcher & Web Streams binary frame decoder
@@ -129,7 +142,7 @@ scripts/
 ```bash
 npm install
 npm run lint        # ESLint 9 flat config check across src/ and scripts/
-npm test            # 30 Vitest unit, legal, 28-zone, security, API, hull, containment & LOD tests
+npm test            # 37 Vitest unit, legal, 28-zone, typology, security, API, hull & LOD tests
 npm run test:e2e    # 12 real behavioral Playwright UI/UX integration tests (desktop + mobile + metro)
 npm run bench       # Multi-pipeline latency & triangle benchmark
 npm run dev         # Local dev server on http://localhost:3456

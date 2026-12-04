@@ -7,8 +7,19 @@ import type {
   FloorSlice,
   PlotInput,
   RuleEvaluation,
+  TypologyBlocker,
+  TypologyOption,
   Vec2,
 } from "./types";
+import {
+  TYPOLOGY_CATALOG,
+  buildTypologyOptions,
+  collectiveResidentialCap,
+  evaluateLegalBlockers,
+  isCollectiveResidential,
+  synthesizeResidentialTypology,
+  withCollectiveCapCheck,
+} from "./residential-typologies";
 import {
   edgeInwardNormal,
   poleOfInaccessibility,
@@ -982,14 +993,136 @@ function synthesizeConcept(params: {
 }
 
 /**
- * Generates three responsive, legally verified architectural concepts for any plot polygon.
+ * Generates every legally feasible typology (01–08) for any plot polygon, plus the full
+ * 8-entry typology catalog with the cited legal or site blockers for the infeasible ones.
+ * Concept 01 is always generated so the studio always has a design to show.
+ */
+export function generateConceptsWithTypologies(
+  input: PlotInput,
+  plotLocalCCW: Vec2[],
+  rules: RuleEvaluation,
+  envelope: EnvelopeMeshData,
+  onlyStrategy?: ConceptStrategy
+): { concepts: ConceptDesign[]; typologies: TypologyOption[] } {
+  const bp = classifyBreakpoint(rules, envelope);
+  const isHighRiseCapable =
+    bp.tier === "HIGH_RISE_PODIUM_TOWER" || bp.tier === "SUPERBLOCK_MULTI_WING";
+  const principalAngleRad = principalOrientationRad(
+    plotLocalCCW,
+    input.roadEdges[0]?.edgeIndex ?? 0
+  );
+
+  const generated = new Map<ConceptStrategy, ConceptDesign | null>();
+  const siteBlockers = new Map<ConceptStrategy, TypologyBlocker | undefined>();
+  const wants = (id: ConceptStrategy) => !onlyStrategy || onlyStrategy === id;
+
+  // B.E. 2556 apartment floor-area cap: collective-residential concepts are solved under it.
+  const collectiveCap = collectiveResidentialCap(input.zoneCode, rules).capSqm;
+  const collectiveRules: RuleEvaluation =
+    Number.isFinite(collectiveCap) && collectiveCap > 0
+      ? { ...rules, maxGfaByRoadCapSqm: Math.min(rules.maxGfaByRoadCapSqm, collectiveCap) }
+      : rules;
+  const towerRules = isCollectiveResidential(input) ? collectiveRules : rules;
+
+  for (const entry of TYPOLOGY_CATALOG) {
+    const legal = evaluateLegalBlockers(entry.id, input, rules);
+    if (entry.id !== "max_yield" && legal.length > 0) {
+      generated.set(entry.id, null);
+      continue;
+    }
+    if (entry.id === "terraced_courtyard" || entry.id === "twin_skybridge") {
+      if (!isHighRiseCapable) {
+        siteBlockers.set(entry.id, {
+          kind: "SITE",
+          clause: "MR 33 Cl. 4 / MR 55 Cl. 44",
+          reason:
+            bp.tier === "UNBUILDABLE"
+              ? bp.reason
+              : `The legal envelope here supports only a ${bp.tier.replaceAll("_", " ").toLowerCase()}: ${bp.reason}`,
+          sourceTitle: "Ministerial Regulation No. 33 B.E. 2535 (high-rise & extra-large buildings)",
+        });
+        generated.set(entry.id, null);
+        continue;
+      }
+    }
+    if (entry.id === "sub_threshold" && bp.tier === "UNBUILDABLE") {
+      siteBlockers.set(entry.id, {
+        kind: "SITE",
+        clause: "MR 55 Cl. 41 & 50",
+        reason: bp.reason,
+        sourceTitle: "Ministerial Regulation No. 55 B.E. 2543 (open space, setbacks, 2:1 plane)",
+      });
+      generated.set(entry.id, null);
+      continue;
+    }
+    if (
+      entry.id === "small_house" ||
+      entry.id === "large_house" ||
+      entry.id === "estate_mansion" ||
+      entry.id === "garden_apartments"
+    ) {
+      if (!wants(entry.id) && onlyStrategy) {
+        generated.set(entry.id, null);
+        continue;
+      }
+      const res = synthesizeResidentialTypology(entry.id, {
+        input,
+        plotLocalCCW,
+        rules: entry.id === "garden_apartments" ? collectiveRules : rules,
+        envelope,
+        principalAngleRad,
+      });
+      generated.set(
+        entry.id,
+        res.concept && entry.id === "garden_apartments"
+          ? withCollectiveCapCheck(res.concept, input, rules)
+          : res.concept
+      );
+      if (res.siteBlocker) siteBlockers.set(entry.id, res.siteBlocker);
+      continue;
+    }
+    // Tower / mid-rise typologies 01–04 are generated below (only when requested).
+    generated.set(entry.id, null);
+  }
+
+  const towerConcepts = generateResponsiveConcepts(
+    input,
+    plotLocalCCW,
+    towerRules,
+    envelope,
+    onlyStrategy,
+    new Set(
+      (["max_yield", "terraced_courtyard", "twin_skybridge", "sub_threshold"] as const).filter(
+        (id) =>
+          id === "max_yield" ||
+          (evaluateLegalBlockers(id, input, rules).length === 0 && !siteBlockers.has(id))
+      )
+    )
+  );
+  for (const c of towerConcepts) {
+    generated.set(c.id, isCollectiveResidential(input) ? withCollectiveCapCheck(c, input, rules) : c);
+  }
+
+  const typologies = buildTypologyOptions(input, rules, generated, siteBlockers);
+  const concepts: ConceptDesign[] = [];
+  for (const t of typologies) {
+    const c = generated.get(t.id);
+    if (!c) continue;
+    if (t.feasible || t.id === "max_yield") concepts.push(c);
+  }
+  return { concepts, typologies };
+}
+
+/**
+ * Generates the responsive, legally verified tower and mid-rise concepts (01–04).
  */
 export function generateResponsiveConcepts(
   input: PlotInput,
   plotLocalCCW: Vec2[],
   rules: RuleEvaluation,
   envelope: EnvelopeMeshData,
-  onlyStrategy?: ConceptStrategy
+  onlyStrategy?: ConceptStrategy,
+  allowed?: Set<ConceptStrategy>
 ): ConceptDesign[] {
   const cache = createFloorClipCache(input, plotLocalCCW);
   const bp = classifyBreakpoint(rules, envelope);
@@ -997,9 +1130,11 @@ export function generateResponsiveConcepts(
     bp.tier === "HIGH_RISE_PODIUM_TOWER" || bp.tier === "SUPERBLOCK_MULTI_WING";
 
   const out: ConceptDesign[] = [];
+  const want = (id: ConceptStrategy) =>
+    (!onlyStrategy || onlyStrategy === id) && (!allowed || allowed.has(id));
 
   // Concept 01: Max-Yield Podium + Crowned Tower (or Full-Width Low-Rise when road-capped)
-  if (!onlyStrategy || onlyStrategy === "max_yield") {
+  if (want("max_yield")) {
     out.push(
       synthesizeConcept({
         strategy: "max_yield",
@@ -1028,7 +1163,7 @@ export function generateResponsiveConcepts(
   }
 
   // Concept 02: Pixelated Sky-Terrace Tower (MahaNakhon / Ashton Silom shifting cantilevered sky-gardens!)
-  if (!onlyStrategy || onlyStrategy === "terraced_courtyard") {
+  if (want("terraced_courtyard")) {
     out.push(
       synthesizeConcept({
         strategy: "terraced_courtyard",
@@ -1054,7 +1189,7 @@ export function generateResponsiveConcepts(
   }
 
   // Concept 03: Twin-Wing Skybridge (The Met / Park Origin cross-ventilated twin pavilions + skybridge!)
-  if (!onlyStrategy || onlyStrategy === "twin_skybridge") {
+  if (want("twin_skybridge")) {
     out.push(
       synthesizeConcept({
         strategy: "twin_skybridge",
@@ -1080,7 +1215,7 @@ export function generateResponsiveConcepts(
   }
 
   // Concept 04: Carved Courtyard Atrium (Sub-23m / Zero-EIA Tropical Resort Pavilion!)
-  if (!onlyStrategy || onlyStrategy === "sub_threshold") {
+  if (want("sub_threshold")) {
     out.push(
       synthesizeConcept({
         strategy: "sub_threshold",

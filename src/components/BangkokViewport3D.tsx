@@ -45,6 +45,7 @@ import {
   type LodTier,
 } from "@/engine/lod-system";
 import { fetchBangkokBuildingTile, fetchProtectedSceneLayer } from "@/lib/scene-client";
+import { roundBuildingFeatureForDisplay } from "@/engine/rounding";
 import {
   ZONE_ANCHOR_LNGLAT,
   ZONE_MERIDIAN_CONVERGENCE_RAD,
@@ -288,6 +289,8 @@ export function BangkokViewport3D({
   const midMarkersRef = useRef<Marker[]>([]);
   const markerPlotIdRef = useRef<string>("");
   const bmaRoadsRef = useRef<BmaRoadFeature[]>([]);
+  // Surveyed parcel rings by fid: picking never uses the simplified/quantized rendered tile geometry.
+  const parcelRingByFidRef = useRef<Map<number, LngLat[]>>(new Map());
   const bldgIndexRef = useRef<ContextBuildingIndex | null>(null);
   const bmaBldgsMasterRef = useRef<GeoJSON.Feature[]>([]);
   const bmaBldgIdSetRef = useRef<Set<number>>(new Set());
@@ -909,6 +912,14 @@ export function BangkokViewport3D({
 
       // Clickable Official BMA Cadastral Parcels (BMA_PARCEL_01 — 2,833 real Chanote plots!)
       if (parcels) {
+        const byFid = new Map<number, LngLat[]>();
+        for (const pf of parcels.features ?? []) {
+          const fid = Number((pf.properties as Record<string, unknown> | null)?.fid);
+          if (Number.isFinite(fid) && pf.geometry?.type === "Polygon") {
+            byFid.set(fid, (pf.geometry as GeoJSON.Polygon).coordinates[0] as LngLat[]);
+          }
+        }
+        parcelRingByFidRef.current = byFid;
         map.addSource("bma-parcels", {
           type: "geojson",
           data: parcels,
@@ -1080,12 +1091,14 @@ export function BangkokViewport3D({
       // Authoritative BMA BUILDING_2569 Measured Heights (Tao Poon 3,488 + Pre-warmed Silom/Asoke/Bang Na 2,896 + Live Streaming!)
       if (bmaBldgs) {
         const mergedFeats: GeoJSON.Feature[] = [];
+        const rawFeats: GeoJSON.Feature[] = [];
         for (const srcFc of [bmaBldgs, cbdBldgs]) {
           for (const f of srcFc?.features ?? []) {
             const id = Number((f.properties as Record<string, unknown>)?.id ?? f.id ?? 0);
             if (id && !bmaBldgIdSetRef.current.has(id)) {
               bmaBldgIdSetRef.current.add(id);
-              mergedFeats.push(f);
+              rawFeats.push(f);
+              mergedFeats.push(roundBuildingFeatureForDisplay(f));
             }
           }
         }
@@ -1094,7 +1107,11 @@ export function BangkokViewport3D({
           type: "FeatureCollection",
           features: mergedFeats,
         };
-        bldgIndexRef.current = new ContextBuildingIndex(combinedFc, ZONE_ANCHOR_LNGLAT);
+        // The spatial index keeps the surveyed (unrounded) footprints for picking & plot overlap.
+        bldgIndexRef.current = new ContextBuildingIndex(
+          { type: "FeatureCollection", features: rawFeats },
+          ZONE_ANCHOR_LNGLAT
+        );
         setFocusRingStats((prev) => ({
           ...prev,
           totalBldgs: bldgIndexRef.current?.buildings.length ?? 0,
@@ -1304,6 +1321,25 @@ export function BangkokViewport3D({
 
       map.addLayer(customLayer);
 
+      // Map labels (areas, streets, POIs) float ABOVE every 3D layer: Three.js context, concept
+      // massing and fill-extrusion skylines. MapLibre keeps its own zoom-dependent label LOD and
+      // collision culling, so higher-rank names (districts) appear first and street names fade in
+      // as the user zooms. A paper-coloured halo keeps text legible over dark glass towers.
+      const raiseLabelsAbove3D = () => {
+        const layers = map.getStyle().layers ?? [];
+        for (const l of layers) {
+          if (l.type !== "symbol") continue;
+          map.moveLayer(l.id);
+          const hasText = map.getLayoutProperty(l.id, "text-field") !== undefined;
+          if (hasText) {
+            map.setPaintProperty(l.id, "text-halo-color", "rgba(250,249,245,0.94)");
+            map.setPaintProperty(l.id, "text-halo-width", 1.6);
+            map.setPaintProperty(l.id, "text-halo-blur", 0.3);
+          }
+        }
+      };
+      raiseLabelsAbove3D();
+
       // Dynamic Zoom -> Unified 3-Tier LOD Hysteresis + On-Demand BMA 2569 District Tile Streaming!
       const syncZoomLod = () => {
         const nextTier = resolveLodTierWithHysteresis(
@@ -1337,7 +1373,7 @@ export function BangkokViewport3D({
             const id = Number((f.properties as Record<string, unknown>)?.id ?? f.id ?? 0);
             if (id && !bmaBldgIdSetRef.current.has(id)) {
               bmaBldgIdSetRef.current.add(id);
-              bmaBldgsMasterRef.current.push(f);
+              bmaBldgsMasterRef.current.push(roundBuildingFeatureForDisplay(f));
             }
           }
           const bSrc = map.getSource("bma-buildings-2569") as maplibregl.GeoJSONSource | undefined;
@@ -1369,6 +1405,11 @@ export function BangkokViewport3D({
     // Unified Click Handler: Draw Mode · Hide Building Mode · Select Official BMA Parcel Mode
     map.on("click", (e) => {
       const mode = interactionModeRef.current;
+      // Expose the exact unprojected click (WGS 84) for end-to-end accuracy verification.
+      containerRef.current?.setAttribute(
+        "data-last-click-lnglat",
+        `${e.lngLat.lng.toFixed(8)},${e.lngLat.lat.toFixed(8)}`
+      );
 
       // 1. Custom Polygon Draw Mode
       if (mode === "draw") {
@@ -1455,7 +1496,10 @@ export function BangkokViewport3D({
         if (feats.length > 0 && feats[0].geometry.type === "Polygon") {
           const f = feats[0];
           const polyGeom = f.geometry as GeoJSON.Polygon;
-          const rawRing = polyGeom.coordinates[0] as LngLat[];
+          const pickedFid = Number(f.id ?? (f.properties as Record<string, unknown>)?.fid);
+          // Prefer the surveyed source ring (full precision) over the rendered tile geometry.
+          const rawRing =
+            parcelRingByFidRef.current.get(pickedFid) ?? (polyGeom.coordinates[0] as LngLat[]);
           if (rawRing && rawRing.length >= 4) {
             const cleaned: LngLat[] = [];
             const last =

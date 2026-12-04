@@ -220,12 +220,57 @@ export type ConceptStrategy =
   | "max_yield"
   | "terraced_courtyard"
   | "twin_skybridge"
-  | "sub_threshold";
+  | "sub_threshold"
+  | "small_house"
+  | "large_house"
+  | "estate_mansion"
+  | "garden_apartments";
+
+export type ConceptFamily = "tower" | "midrise" | "house" | "estate" | "apartment";
+
+/** Pitched or flat roof over one oriented rectangular wing (local UTM metres, Z-up). */
+export interface RoofSpec {
+  center: Vec2;
+  angleRad: number;
+  /** Outer roof size including the eave overhang, along the local U axis. */
+  widthM: number;
+  /** Outer roof size including the eave overhang, along the local V axis. */
+  depthM: number;
+  overhangM: number;
+  eaveZ: number;
+  ridgeZ: number;
+  style: "hip" | "gable" | "flat";
+  tone: "terracotta" | "charcoal" | "slate" | "concrete";
+}
+
+export type SiteFeatureKind =
+  | "pool"
+  | "deck"
+  | "driveway"
+  | "lawn"
+  | "sala"
+  | "carport"
+  | "terrace";
+
+/** Oriented rectangular landscape or outbuilding element inside the plot. */
+export interface SiteFeature {
+  kind: SiteFeatureKind;
+  center: Vec2;
+  angleRad: number;
+  widthM: number;
+  depthM: number;
+  heightM?: number;
+}
 
 export interface ConceptDesign {
   id: ConceptStrategy;
   name: string;
   tagline: string;
+  family?: ConceptFamily;
+  roofs?: RoofSpec[];
+  siteFeatures?: SiteFeature[];
+  /** Draw a 1.8 m boundary wall with a road gate around the plot. */
+  boundaryWall?: boolean;
   breakpointTier: BreakpointTier;
   breakpointReason: string;
   floors: FloorSlice[];
@@ -264,6 +309,27 @@ export interface ConceptDesign {
   compliant: boolean;
 }
 
+/** One reason that blocks a typology on the chosen plot. */
+export interface TypologyBlocker {
+  /** LEGAL = a statute or zoning clause forbids it; SITE = the legal buildable envelope is too small. */
+  kind: "LEGAL" | "SITE";
+  clause: string;
+  reason: string;
+  sourceTitle: string;
+  url?: string;
+}
+
+export interface TypologyOption {
+  id: ConceptStrategy;
+  number: string; // "01".."08"
+  name: string;
+  shortName: string;
+  family: ConceptFamily;
+  description: string;
+  feasible: boolean;
+  blockers: TypologyBlocker[];
+}
+
 export interface PipelineTimings {
   pipelineId: string;
   rulesMs: number;
@@ -283,6 +349,8 @@ export interface FeasibilityResult {
   plotAnchoredUtm: Vec2[]; // plot vertices relative to fixed ZONE_ANCHOR_UTM
   rules: RuleEvaluation;
   envelope: EnvelopeMeshData;
+  /** All 8 typologies in display order, with legal feasibility for this plot. */
+  typologies: TypologyOption[];
   concepts: ConceptDesign[];
   timings: PipelineTimings;
 }

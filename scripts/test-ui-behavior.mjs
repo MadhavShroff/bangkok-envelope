@@ -14,7 +14,7 @@
  *      - Plot vertex handle hover style feedback
  *   6. Underground Rail (U/G RAIL) toggle + automatic X-Ray ground opacity drop & restore
  *   7. Official BMA 1:1000 City Map Overlay (BMA MAP) live PNG tile delivery via /api/bma-map-tile
- *   8. 4 unique architectural concepts (no duplicates), Pro-Forma modal, & Isolated 3D turntable
+ *   8. 8-typology grid: legal gating, cited-reason popover, turntable icons, Pro-Forma & Isolated 3D
  *   9. Responsive Mobile (390x844) layout: zero horizontal overflow, collapsed dock default,
  *      >=70% map height budget, and bottom tab switching without losing WebGL state
  *  10. Zero console errors, zero uncaught page errors across desktop & mobile
@@ -476,11 +476,54 @@ async function run() {
         `Expected explicit BKK LAW RULES PASS badge, got "${complianceText}"`
       );
 
-      const conceptButtons = page.locator("aside").nth(1).locator("button").filter({ hasText: /^0[1-4] \// });
-      assert.strictEqual(await conceptButtons.count(), 4, "Must render strictly 4 unique concepts (01..04)");
-      const titles = await conceptButtons.allInnerTexts();
-      const prefixes = titles.map((t) => t.slice(0, 4));
-      assert.deepStrictEqual(prefixes, ["01 /", "02 /", "03 /", "04 /"], `Unexpected concept order: ${prefixes}`);
+      // 8-typology grid: fixed 01..08 order, legal gating, cited-reason popover, turntable icons
+      const tiles = page.locator('[data-testid^="typology-tile-"]');
+      assert.strictEqual(await tiles.count(), 8, "Typology grid must render exactly 8 tiles");
+      const tileIds = await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+      assert.deepStrictEqual(
+        tileIds,
+        ["01", "02", "03", "04", "05", "06", "07", "08"].map((n) => `typology-tile-${n}`)
+      );
+      // Hero plot (1,452 m²) is below 1 rai: the mansion tile is disabled and explains why on hover
+      const mansionTile = page.locator('[data-testid="typology-tile-07"]');
+      assert.strictEqual(await mansionTile.getAttribute("data-feasible"), "false");
+      assert.ok(await mansionTile.isDisabled(), "Infeasible typology button must be disabled");
+      const activeBefore = await page.locator('[data-testid="active-concept-card"]').innerText();
+      await mansionTile.click({ force: true });
+      await page.waitForTimeout(150);
+      assert.strictEqual(
+        await page.locator('[data-testid="active-concept-card"]').innerText(),
+        activeBefore,
+        "Clicking a disabled typology must not change the active concept"
+      );
+      await page.hover('[data-testid="typology-info-07"]');
+      await page.waitForSelector('[data-testid="typology-popover-07"]', { timeout: 2000 });
+      const popText = await page.locator('[data-testid="typology-popover-07"]').innerText();
+      assert.ok(/1 rai/.test(popText) && /SITE/.test(popText), `Popover must cite the reason, got "${popText}"`);
+      // Popover stays open while the pointer travels into it (so links are clickable), closes on leave
+      await page.hover('[data-testid="typology-popover-07"]');
+      await page.waitForTimeout(250);
+      assert.strictEqual(await page.locator('[data-testid="typology-popover-07"]').count(), 1);
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      assert.strictEqual(await page.locator('[data-testid="typology-popover-07"]').count(), 0);
+      // Feasible icons rotate on a turntable; disabled icons stay still
+      const yawA = await page.locator('[data-testid="typology-icon-max_yield"]').getAttribute("data-yaw");
+      await page.waitForTimeout(700);
+      const yawB = await page.locator('[data-testid="typology-icon-max_yield"]').getAttribute("data-yaw");
+      assert.ok(yawA !== null && yawB !== null && yawA !== yawB, `Icon must rotate (${yawA} -> ${yawB})`);
+      assert.strictEqual(
+        await page.locator('[data-testid="typology-icon-estate_mansion"]').getAttribute("data-rotating"),
+        "false"
+      );
+      // Selecting the small-house tile makes it the active concept
+      await page.click('[data-testid="typology-tile-05"]');
+      await page.waitForTimeout(400);
+      assert.ok(
+        (await page.locator('[data-testid="active-concept-card"]').innerText()).startsWith("05 /"),
+        "Selecting tile 05 must activate the small-house concept"
+      );
+      const conceptButtons = page.locator('[data-testid^="typology-tile-"][data-feasible="true"]');
 
       // Capture Plot #3 (#148053) and Plot #4 (#1601) clean single convex-hull envelopes!
       if (CAPTURE_SHOTS) {
@@ -523,7 +566,71 @@ async function run() {
       }
       await page.click('[data-testid="exit-turntable-btn"]');
       await page.waitForSelector('[data-testid="bangkok-3d-canvas"]', { timeout: 10000 });
-      pass("8. 4 Concepts, Clear Labels, Clean Left Rail & Isolated 3D", "0px left h-scroll · FINANCIAL BRIEF + BKK LAW RULES PASS · Plot #3/#4 clean hulls");
+      pass("8. 8-Typology Grid, Legal Gating, Clear Labels & Isolated 3D", "8 tiles · disabled tile + cited popover · rotating icons · FINANCIAL BRIEF + BKK LAW RULES PASS");
+    }
+
+    // -----------------------------------------------------------------------
+    // 8b. CLICK -> PARCEL -> GOOGLE MAPS ACCURACY (independent oracle on source data)
+    // -----------------------------------------------------------------------
+    {
+      const parcelsFc = JSON.parse(
+        fs.readFileSync(path.join(process.cwd(), "server-data/bma-parcels-taopoon.geojson"), "utf-8")
+      );
+      const pip = (pt, ring) => {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [xi, yi] = ring[i];
+          const [xj, yj] = ring[j];
+          if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+      };
+      const oracle = (lnglat) =>
+        parcelsFc.features.filter((f) => f.geometry?.type === "Polygon" && pip(lnglat, f.geometry.coordinates[0]));
+
+      if ((await page.locator('[data-testid="dock-panel"]').count()) > 0) {
+        await page.click('[data-testid="dock-toggle-btn"]');
+        await page.waitForTimeout(150);
+      }
+      const canvasEl = page.locator('[data-testid="bangkok-3d-canvas"]');
+      const box = await canvasEl.boundingBox();
+      // Deterministic pseudo-random click grid across the canvas (avoids the edge chrome)
+      let seed = 1234567;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      let hits = 0;
+      let misses = 0;
+      for (let k = 0; k < 40 && hits < 12; k++) {
+        const x = box.x + box.width * (0.12 + 0.76 * rnd());
+        const y = box.y + box.height * (0.18 + 0.7 * rnd());
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(450);
+        const clickAttr = await canvasEl.getAttribute("data-last-click-lnglat");
+        if (!clickAttr) continue;
+        const click = clickAttr.split(",").map(Number);
+        const expected = oracle(click);
+        if (expected.length === 0) {
+          misses++; // road / canal / outside the surveyed sheet
+          continue;
+        }
+        const link = page.locator('[data-testid="open-gmaps-link"]');
+        const href = await link.getAttribute("href");
+        const q = new URL(href).searchParams.get("query").split(",").map(Number);
+        const pin = [q[1], q[0]];
+        // Cadastral sheets can overlap: the picked parcel must be one of the parcels under the click
+        const picked = await link.getAttribute("data-parcel");
+        const match = expected.find((f) => String(f.properties.parcel_no) === picked);
+        assert.ok(match, `Selected parcel #${picked} is not under the click ${click}`);
+        assert.ok(
+          pip(pin, match.geometry.coordinates[0]),
+          `Google Maps pin ${pin} must lie inside the clicked parcel #${picked} (click ${click})`
+        );
+        hits++;
+      }
+      assert.ok(hits >= 8, `Expected >= 8 verified parcel clicks, got ${hits} (road/canal misses: ${misses})`);
+      pass(
+        "8b. Click -> Parcel -> Google Maps accuracy",
+        `${hits} random map clicks · pin inside the oracle parcel every time · ${misses} off-parcel clicks`
+      );
     }
 
     // -----------------------------------------------------------------------
@@ -677,9 +784,17 @@ async function run() {
       await mPage.click('[data-testid="mobile-tab-concepts"]');
       await mPage.waitForTimeout(250);
       assert.ok(
-        await mPage.locator("text=CONCEPT DESIGNS (4)").first().isVisible(),
-        "Mobile CONCEPTS tab must reveal 4 concept cards"
+        await mPage.locator('[data-testid="typology-grid"]').isVisible(),
+        "Mobile CONCEPTS tab must reveal the 8-typology grid"
       );
+      const mGrid = await mPage.locator('[data-testid="typology-grid"]').boundingBox();
+      assert.ok(mGrid && mGrid.width <= 390, "Typology grid must fit the 390 px mobile width");
+      const mRailOverflow = await mPage.evaluate(() => {
+        const asides = document.querySelectorAll("aside");
+        const a = asides[asides.length - 1];
+        return a ? a.scrollWidth - a.clientWidth : 0;
+      });
+      assert.ok(mRailOverflow <= 1, `Mobile concept rail must not scroll sideways (${mRailOverflow}px)`);
 
       // Switch back to 3D MAP tab -> canvas restores cleanly without reload
       await mPage.click('[data-testid="mobile-tab-map"]');

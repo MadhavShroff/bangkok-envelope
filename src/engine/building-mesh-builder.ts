@@ -8,7 +8,9 @@ import type {
   Vec2,
 } from "./types";
 import { pointInPolygon, poleOfInaccessibility, signedDistToPolygon } from "./geo";
-import { convexHullCCW } from "./polygon-ops";
+import { computeOrientedBounds, convexHullCCW } from "./polygon-ops";
+import { buildResidentialExtras } from "./residential-mesh";
+import { presentationCornerRadius, roundRingCorners, smoothEdgeNormals } from "./rounding";
 
 const earcutCache = new WeakMap<Vec2[], number[]>();
 
@@ -164,7 +166,7 @@ function createFacadeShaderMaterial(
         vec3 N = normalize(vNormal);
         float floorH = max(2.4, vMeta.x);
         float bayW = max(1.8, vMeta.y);
-        float prog = vMeta.z; // 0=lobby, 1=parking, 2=amenity, 3=tower
+        float prog = vMeta.z; // 0=lobby, 1=parking, 2=amenity, 3=tower, 4=dwelling
         float isCap = vMeta.w;
 
         // Daylight directional + hemisphere architectural lighting
@@ -173,6 +175,8 @@ function createFacadeShaderMaterial(
         vec3 light = mix(vec3(0.42, 0.41, 0.40), uSkyColor, hemi) * 0.62 + uSunColor * ndl * 0.78;
         // Ground-contact vertical ambient occlusion
         float groundAo = smoothstep(0.0, 5.5, vWorldLocal.z) * 0.16 + 0.84;
+        // Dwellings: painted walls in shade must still read as cream stucco (presentation fill light).
+        if (prog > 3.5) light = max(light, vec3(0.62, 0.61, 0.60));
 
         if (isCap > 0.5) {
           // Roof / terrace top deck
@@ -219,8 +223,28 @@ function createFacadeShaderMaterial(
           float colMask = 1.0 - smoothstep(0.06 - fwU, 0.06 + fwU, min(fU, 1.0 - fU));
           vec3 screenCol = mix(uPodiumColor * 0.65, uPodiumColor * 1.15, louver);
           baseColor = mix(screenCol, uSlabColor * 0.88, clamp(slabMask + colMask * 0.75, 0.0, 1.0));
+        } else if (prog > 3.5) {
+          // Dwelling / walk-up: warm painted stucco, framed punched windows, thin cornice per floor
+          float stuccoNoise = hash21(floor(vec2(u, v) * 3.0)) * 0.035;
+          vec3 stucco = vec3(0.95, 0.925, 0.875) - stuccoNoise;
+          float wU = 1.0 - smoothstep(0.27 - fwU, 0.27 + fwU, abs(fU - 0.5));
+          float wV = 1.0 - smoothstep(0.29 - fwV, 0.29 + fwV, abs(fV - 0.47));
+          float win = wU * wV;
+          float fU2 = 1.0 - smoothstep(0.32 - fwU, 0.32 + fwU, abs(fU - 0.5));
+          float fV2 = 1.0 - smoothstep(0.34 - fwV, 0.34 + fwV, abs(fV - 0.47));
+          float frame = clamp(fU2 * fV2 - win, 0.0, 1.0);
+          float cornice = smoothstep(0.93 - fwV, 0.93 + fwV, fV);
+          float roomRand = hash21(vec2(bayIdx + floor(N.x * 7.0), floorIdx + floor(N.y * 13.0)));
+          vec3 glassCol = mix(uGlassColor * mix(0.75, 1.1, fV), uSkyColor * 0.8, 0.25 + 0.15 * hemi);
+          glassCol = mix(glassCol, vec3(1.0, 0.8, 0.5), step(0.5, roomRand) * (0.05 + uDuskFactor * 0.85));
+          vec3 timber = vec3(0.40, 0.29, 0.20);
+          baseColor = mix(stucco, stucco * 0.84, cornice);
+          baseColor = mix(baseColor, timber, frame);
+          baseColor = mix(baseColor, glassCol, win);
+          // Darker stone plinth at the foot of the house
+          baseColor = mix(vec3(0.55, 0.52, 0.47), baseColor, smoothstep(0.35, 0.55, vWorldLocal.z));
+          glassReflect = win * 0.3;
         } else {
-          // Tower / Condo / Office / Hotel Curtain Wall + Recessed Balconies
           float mullionW = 0.055;
           float mullionMask = 1.0 - smoothstep(mullionW - fwU, mullionW + fwU, min(fU, 1.0 - fU));
           float spandrelMask = 1.0 - smoothstep(0.16 - fwV, 0.16 + fwV, fV);
@@ -284,10 +308,12 @@ function pushPrismRun(
   bayW: number,
   progCode: number,
   includeTop: boolean,
-  includeBottom = false
+  includeBottom = false,
+  smooth = false
 ) {
   const n = ringCCW.length;
   if (n < 3 || zTop <= zBottom + 0.02) return;
+  const vN = smooth ? smoothEdgeNormals(ringCCW) : null;
 
   // Extruded walls with exact meter UVs
   let accumU = 0;
@@ -313,7 +339,10 @@ function pushPrismRun(
       a[0], a[1], zTop
     );
     for (let k = 0; k < 6; k++) {
-      b.normals.push(nx, ny, 0);
+      // Vertex order: a, b, b', a, b', a'  -> start, end, end, start, end, start
+      const atEnd = k === 1 || k === 2 || k === 4;
+      const nn = vN ? vN[i][atEnd ? 1 : 0] : null;
+      b.normals.push(nn ? nn[0] : nx, nn ? nn[1] : ny, 0);
       b.metas.push(floorH, bayW, progCode, 0);
     }
     b.uvs.push(
@@ -475,8 +504,11 @@ export function buildConceptThreeGroup(
   const padGeo = new THREE.BufferGeometry();
   padGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(plotPad.positions), 3));
   padGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(plotPad.normals), 3));
+  const isDwelling = concept.family === "house" || concept.family === "estate";
+  const hasPitchedRoofs = (concept.roofs ?? []).some((r) => r.style !== "flat");
   const padMat = new THREE.MeshStandardMaterial({
-    color: showFoliage ? 0xd5dacb : 0xe6e3da, // subtle landscaped concrete/soil tone
+    // Lawn for gardens of dwellings & apartments; landscaped concrete/soil tone for towers
+    color: !showFoliage ? 0xe6e3da : concept.roofs ? 0xa9bd8c : 0xd5dacb,
     roughness: 0.92,
     metalness: 0.02,
   });
@@ -528,6 +560,7 @@ export function buildConceptThreeGroup(
   // 2. Coalesced Concept Building + GPU Procedural Facade Shader (1 Draw Call!)
   const terraceShrubSpots: Array<{ x: number; y: number; z: number; scale: number }> = [];
   let poolDeckFloor: FloorSlice | null = null;
+  let residentialKeepOut: Vec2[][] = [];
 
   if (options.showBuilding && concept.floors.length > 0) {
     const facadeBucket = createFacadeBucket();
@@ -538,7 +571,13 @@ export function buildConceptThreeGroup(
           ? 3.2
           : concept.id === "sub_threshold"
             ? 4.2
-            : 3.8;
+            : concept.id === "small_house" || concept.id === "large_house"
+              ? 2.9
+              : concept.id === "estate_mansion"
+                ? 3.6
+                : concept.id === "garden_apartments"
+                  ? 3.4
+                  : 3.8;
 
     const pointInAny = (pt: Vec2, polys: Vec2[][]): boolean => {
       for (const r of polys) {
@@ -561,7 +600,8 @@ export function buildConceptThreeGroup(
 
     for (let fi = 0; fi < concept.floors.length; fi++) {
       const fl = concept.floors[fi];
-      const prog = programToCode(fl.program);
+      const prog =
+        concept.roofs && fl.program !== "parking_podium" ? 4 : programToCode(fl.program);
       const isLast = fi === concept.floors.length - 1;
       const prevFl = fi > 0 ? concept.floors[fi - 1] : null;
       const nextFl = isLast ? null : concept.floors[fi + 1];
@@ -569,12 +609,12 @@ export function buildConceptThreeGroup(
       const geomChangesBelow = Boolean(prevFl && fl.polygons !== prevFl.polygons);
       const stepsIn = nextFl ? fl.areaSqm - nextFl.areaSqm > 18 || geomChangesAbove : false;
 
-      if (fl.program === "amenity_deck" || (stepsIn && !poolDeckFloor && fi >= 1)) {
+      if (!concept.roofs && (fl.program === "amenity_deck" || (stepsIn && !poolDeckFloor && fi >= 1))) {
         poolDeckFloor = fl;
       }
 
       // Sample shrub planter positions strictly on exposed open-to-sky terrace ledges & carved sky-gardens!
-      if (showFoliage && (stepsIn || isLast) && fl.polygons.length > 0) {
+      if (showFoliage && !hasPitchedRoofs && (stepsIn || isLast) && fl.polygons.length > 0) {
         for (const ring of fl.polygons) {
           for (let ei = 0; ei < ring.length; ei++) {
             const a = ring[ei];
@@ -628,16 +668,29 @@ export function buildConceptThreeGroup(
 
     for (const run of runs) {
       for (const ring of run.polys) {
+        // Presentation-only softened vertical edges on mid/high-rise massing. Convex corners only,
+        // so the rounded ring stays strictly inside the legal floor plate and envelope.
+        let drawRing = ring;
+        if (!concept.roofs) {
+          const obb = computeOrientedBounds([ring], concept.principalAngleRad);
+          const r = presentationCornerRadius(
+            concept.topHeightM,
+            Math.min(obb.spanU, obb.spanV),
+            12
+          );
+          if (r > 0) drawRing = roundRingCorners(ring, r, { convexOnly: true });
+        }
         pushPrismRun(
           facadeBucket,
-          ring,
+          drawRing,
           run.z0,
           run.z1,
           run.floorH,
           bayW,
           run.prog,
           run.hasTerraceTop,
-          run.needsBottomSoffit
+          run.needsBottomSoffit,
+          drawRing !== ring
         );
       }
     }
@@ -652,6 +705,7 @@ export function buildConceptThreeGroup(
       envelopeCapZ
     );
     if (
+      !concept.roofs &&
       concept.roofDeckHeightM > 0 &&
       crownTopZ > concept.roofDeckHeightM + 0.1 &&
       topFloor &&
@@ -712,6 +766,19 @@ export function buildConceptThreeGroup(
     disposables.push(fGeo, facadeMat);
     drawCalls++;
     triangles += facadeBucket.positions.length / 9;
+
+    // 2A. Residential roofs, pools, decks, carports, sala & boundary wall (≤4 draw calls)
+    if (concept.roofs || concept.siteFeatures) {
+      const extras = buildResidentialExtras(concept, plotLocalCCW, {
+        showSite: true,
+        clipHeightM,
+      });
+      for (const o of extras.objects) group.add(o);
+      disposables.push(...extras.disposables);
+      drawCalls += extras.drawCalls;
+      triangles += extras.triangles;
+      residentialKeepOut = extras.keepOut;
+    }
 
     // 2B. Responsive Underground Parking Basements (B1-B3) + Sloped Ramp + MR 50 Cl. 4 Below-Ground Wireframe (3 Draw Calls!)
     if ((options.showBasements ?? true) && concept.basements && concept.basements.length > 0) {
@@ -893,7 +960,8 @@ export function buildConceptThreeGroup(
         if (y > maxY) maxY = y;
       }
       const bSpan = Math.max(maxX - minX, maxY - minY);
-      const step = Math.max(6.2, bSpan / 9);
+      const step = Math.max(isDwelling ? 4.2 : 6.2, bSpan / (isDwelling ? 14 : 9));
+      const maxTrees = isDwelling ? 90 : 48;
       let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
       for (const br of bldgFootprint) {
         for (const [bx, by] of br) {
@@ -903,13 +971,14 @@ export function buildConceptThreeGroup(
           if (by > bMaxY) bMaxY = by;
         }
       }
-      for (let gx = minX + 2.0; gx < maxX - 1.5 && groundTrees.length < 48; gx += step) {
-        for (let gy = minY + 2.0; gy < maxY - 1.5 && groundTrees.length < 48; gy += step) {
+      for (let gx = minX + 2.0; gx < maxX - 1.5 && groundTrees.length < maxTrees; gx += step) {
+        for (let gy = minY + 2.0; gy < maxY - 1.5 && groundTrees.length < maxTrees; gy += step) {
           // Deterministic slight organic jitter
           const jx = gx + Math.sin(gx * 1.7 + gy * 0.9) * 1.3;
           const jy = gy + Math.cos(gx * 0.8 - gy * 1.9) * 1.3;
           if (!pointInPolygon([jx, jy], plotLocalCCW)) continue;
           if (signedDistToPolygon([jx, jy], plotLocalCCW) < 1.3) continue;
+          if (residentialKeepOut.some((r) => pointInPolygon([jx, jy], r))) continue;
           let hitsBldg = false;
           if (jx >= bMinX - 1.6 && jx <= bMaxX + 1.6 && jy >= bMinY - 1.6 && jy <= bMaxY + 1.6) {
             for (const br of bldgFootprint) {

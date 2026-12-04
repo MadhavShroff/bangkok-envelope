@@ -3,8 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   BuildingType,
-  ConceptDesign,
+  ConceptStrategy,
   FarBonusConfig,
+  FeasibilityResult,
   LngLat,
   MaterialPalette,
   ParcelMeta,
@@ -28,16 +29,9 @@ import { Layers, Map as MapIcon, Pencil, SlidersHorizontal } from "lucide-react"
 type TopTab = "studio" | "coverage";
 type MobilePane = "map" | "controls" | "concepts";
 
-const STRATEGY_ORDER = [
-  "max_yield",
-  "terraced_courtyard",
-  "twin_skybridge",
-  "sub_threshold",
-] as const;
-
 export function BangkokStudioApp() {
   const [plot, setPlot] = useState<PlotInput>(PRESET_PLOTS[0]);
-  const [activeConceptIndex, setActiveConceptIndex] = useState<number>(0);
+  const [activeConceptId, setActiveConceptId] = useState<ConceptStrategy>("max_yield");
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
   const [isDraggingVertex, setIsDraggingVertex] = useState<boolean>(false);
   const [topTab, setTopTab] = useState<TopTab>("studio");
@@ -50,8 +44,8 @@ export function BangkokStudioApp() {
   const [isIsolated3D, setIsIsolated3D] = useState<boolean>(false);
   const [showBriefModal, setShowBriefModal] = useState<boolean>(false);
 
-  // Cache last full 4-concept list so vertex-drag NEVER duplicates 01/Max-Yield slots
-  const lastFullConceptsRef = useRef<ConceptDesign[] | null>(null);
+  // Cache last full concept + typology lists so a vertex drag only re-solves the active typology
+  const lastFullRef = useRef<FeasibilityResult | null>(null);
 
   // Safety guard: always end drag mode on pointerup anywhere in window
   useEffect(() => {
@@ -67,25 +61,45 @@ export function BangkokStudioApp() {
 
   // Run exact Bangkok zoning solver synchronously (pure useMemo; sync ref in useEffect)
   const result = useMemo(() => {
-    if (isDraggingVertex && lastFullConceptsRef.current && lastFullConceptsRef.current.length === 4) {
-      const only = STRATEGY_ORDER[activeConceptIndex] ?? "max_yield";
-      const fast = runFeasibilityHybridOpt(plot, { onlyStrategy: only });
-      const updated = lastFullConceptsRef.current.map((prev, idx) =>
-        idx === activeConceptIndex && fast.concepts[0] ? fast.concepts[0] : prev
-      );
+    const last = lastFullRef.current;
+    if (isDraggingVertex && last && last.concepts.some((c) => c.id === activeConceptId)) {
+      const fast = runFeasibilityHybridOpt(plot, { onlyStrategy: activeConceptId });
+      const fresh = fast.concepts.find((c) => c.id === activeConceptId);
       return {
         ...fast,
-        concepts: updated,
+        typologies: last.typologies,
+        concepts: last.concepts.map((prev) =>
+          prev.id === activeConceptId && fresh ? fresh : prev
+        ),
       };
     }
     return runFeasibilityHybridOpt(plot);
-  }, [plot, isDraggingVertex, activeConceptIndex]);
+  }, [plot, isDraggingVertex, activeConceptId]);
 
   useEffect(() => {
-    if (!isDraggingVertex && result.concepts.length === 4) {
-      lastFullConceptsRef.current = result.concepts;
+    if (!isDraggingVertex) {
+      lastFullRef.current = result;
     }
-  }, [isDraggingVertex, result.concepts]);
+  }, [isDraggingVertex, result]);
+
+  // Active concept = the selected typology when it is feasible here, else the first feasible one.
+  const feasibleIds = useMemo(
+    () => new Set(result.typologies.filter((t) => t.feasible).map((t) => t.id)),
+    [result.typologies]
+  );
+  const activeConceptIndex = useMemo(() => {
+    const byId = result.concepts.findIndex((c) => c.id === activeConceptId);
+    if (byId >= 0 && (feasibleIds.has(activeConceptId) || feasibleIds.size === 0)) return byId;
+    const firstFeasible = result.concepts.findIndex((c) => feasibleIds.has(c.id));
+    return firstFeasible >= 0 ? firstFeasible : 0;
+  }, [result.concepts, activeConceptId, feasibleIds]);
+  const setActiveConceptIndex = useCallback(
+    (idx: number) => {
+      const c = result.concepts[idx];
+      if (c) setActiveConceptId(c.id);
+    },
+    [result.concepts]
+  );
 
   const activeConcept =
     result.concepts[activeConceptIndex] ?? result.concepts[0];
@@ -97,7 +111,7 @@ export function BangkokStudioApp() {
       ...preset,
       draft4Preview: preset.zoneCode === "พ.3" ? prev.draft4Preview : false,
     }));
-    setActiveConceptIndex(0);
+    setActiveConceptId("max_yield");
   }, []);
 
   const handleSelectOfficialParcel = useCallback(
@@ -133,7 +147,7 @@ export function BangkokStudioApp() {
         ],
         transitDistanceM: payload.transitDistanceM,
       }));
-      setActiveConceptIndex(0);
+      setActiveConceptId("max_yield");
     },
     []
   );
@@ -150,7 +164,7 @@ export function BangkokStudioApp() {
             ? METROPOLITAN_BANGKOK_SITES[1]
             : METROPOLITAN_BANGKOK_SITES[2];
     setPlot((prev) => ({ ...target, draft4Preview: districtKey === "taopoon" ? prev.draft4Preview : false }));
-    setActiveConceptIndex(0);
+    setActiveConceptId("max_yield");
   }, []);
 
   const handleUpdatePolygon = useCallback(
@@ -493,7 +507,7 @@ export function BangkokStudioApp() {
               mobilePane === "concepts" ? "bg-[#0E0E0E] text-[#FAF9F5]" : "text-[#0E0E0E]"
             }`}
           >
-            <Layers className="w-3.5 h-3.5" /> CONCEPTS ({result.concepts.length})
+            <Layers className="w-3.5 h-3.5" /> CONCEPTS ({feasibleIds.size})
           </button>
         </nav>
       )}

@@ -269,11 +269,31 @@ export function IsolatedTurntable3D({
     });
 
     if (controls && cameraRef.current) {
-      const targetZ = Math.max(8, activeConcept.topHeightM * 0.44);
-      const maxDim = Math.max(activeConcept.topHeightM, size.x * 0.9, size.y * 0.9);
-      const dist = Math.max(105, maxDim * 1.95);
-      controls.target.set(0, 0, targetZ);
-      cameraRef.current.position.set(dist * 0.68, -dist * 0.82, targetZ + dist * 0.44);
+      if (activeConcept.roofs && activeConcept.roofs.length > 0) {
+        // Low-rise residential: frame the house + its garden, not the 100 m+ legal envelope.
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        const grow = (x: number, y: number, r: number) => {
+          minX = Math.min(minX, x - r); maxX = Math.max(maxX, x + r);
+          minY = Math.min(minY, y - r); maxY = Math.max(maxY, y + r);
+        };
+        for (const r of activeConcept.roofs) grow(r.center[0], r.center[1], Math.hypot(r.widthM, r.depthM) / 2);
+        for (const sf of activeConcept.siteFeatures ?? []) {
+          if (sf.kind !== "driveway") grow(sf.center[0], sf.center[1], Math.hypot(sf.widthM, sf.depthM) / 2);
+        }
+        const hx = (minX + maxX) / 2 - center.x;
+        const hy = (minY + maxY) / 2 - center.y;
+        const span = Math.max(maxX - minX, maxY - minY, activeConcept.topHeightM * 2);
+        const targetZ = Math.max(2.5, activeConcept.topHeightM * 0.35);
+        const dist = Math.max(30, span * 1.25);
+        controls.target.set(hx, hy, targetZ);
+        cameraRef.current.position.set(hx + dist * 0.68, hy - dist * 0.82, targetZ + dist * 0.5);
+      } else {
+        const targetZ = Math.max(8, activeConcept.topHeightM * 0.44);
+        const maxDim = Math.max(activeConcept.topHeightM, size.x * 0.9, size.y * 0.9);
+        const dist = Math.max(105, maxDim * 1.95);
+        controls.target.set(0, 0, targetZ);
+        cameraRef.current.position.set(dist * 0.68, -dist * 0.82, targetZ + dist * 0.44);
+      }
       controls.update();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

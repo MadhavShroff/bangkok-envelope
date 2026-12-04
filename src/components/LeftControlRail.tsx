@@ -20,7 +20,9 @@ import {
   Building2,
   Calendar,
   Camera,
+  ExternalLink,
   FileCheck2,
+  MapPin,
   Palette,
   Pencil,
   Route,
@@ -28,6 +30,7 @@ import {
   Train,
   Trees,
 } from "lucide-react";
+import { googleMapsUrlForPlot } from "@/engine/gmaps";
 
 interface KartaViewPhoto {
   id: string;
@@ -230,6 +233,33 @@ export function LeftControlRail({
             </Badge>
           </div>
         )}
+
+        {/* Google Maps hand-off: pin is the plot's pole of inaccessibility (always inside the plot) */}
+        {(() => {
+          const g = googleMapsUrlForPlot(plot.polygonLngLat);
+          return (
+            <a
+              href={g.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-gmaps-link"
+              data-lat={g.pin[1].toFixed(7)}
+              data-lng={g.pin[0].toFixed(7)}
+              data-parcel={plot.parcelMeta?.parcelNo ?? ""}
+              title="Open this plot in Google Maps (pin placed at the plot's innermost point, WGS 84)"
+              className="flex items-center justify-between gap-2 border-2 border-[#0E0E0E] bg-[#FAF9F5] px-3 py-2 min-w-0 hover:bg-[#0E0E0E] hover:text-[#FAF9F5] transition-colors group"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <MapPin className="w-4 h-4 shrink-0 text-[#D92B2B]" aria-hidden="true" />
+                <span className="font-mono text-[11px] font-bold uppercase">Open in Google Maps</span>
+              </span>
+              <span className="font-mono text-[10px] text-[#57554F] group-hover:text-[#CFCBC2] shrink-0 flex items-center gap-1">
+                {g.pin[1].toFixed(5)}, {g.pin[0].toFixed(5)}
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </span>
+            </a>
+          );
+        })()}
 
         <div className="grid grid-cols-1 gap-2 min-w-0">
           {PRESET_PLOTS.map((p) => {

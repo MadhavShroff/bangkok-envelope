@@ -1,18 +1,124 @@
 "use client";
 
-import React, { useState } from "react";
-import type { ConceptDesign, FeasibilityResult } from "@/engine/types";
+import React, { useEffect, useRef, useState } from "react";
+import type { ConceptDesign, FeasibilityResult, TypologyOption } from "@/engine/types";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { TypologyIcon } from "@/components/TypologyIcon";
 import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   FileSpreadsheet,
+  Info,
   Layers,
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+
+/** Hover/focus/tap popover listing the cited reasons a typology is not feasible here. */
+function BlockerInfo({ option, alignRight }: { option: TypologyOption; alignRight: boolean }) {
+  const [open, setOpen] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const popId = `typology-popover-${option.number}`;
+
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setOpen(false), 160);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  useEffect(() => cancelClose, []);
+
+  return (
+    <span
+      className="absolute top-0.5 right-0.5 z-20"
+      onMouseEnter={() => {
+        cancelClose();
+        setOpen(true);
+      }}
+      onMouseLeave={scheduleClose}
+    >
+      <button
+        type="button"
+        data-testid={`typology-info-${option.number}`}
+        aria-label={`Why ${option.name} is not feasible on this plot`}
+        aria-expanded={open}
+        aria-controls={popId}
+        onFocus={() => setOpen(true)}
+        onBlur={scheduleClose}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="w-[18px] h-[18px] flex items-center justify-center border border-[#0E0E0E] bg-[#FAF9F5] text-[#0E0E0E] hover:bg-[#D92B2B] hover:text-white focus-visible:outline-2 focus-visible:outline-[#D92B2B] cursor-help"
+      >
+        <Info className="w-3 h-3" aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          id={popId}
+          role="tooltip"
+          data-testid={popId}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+          onFocus={cancelClose}
+          onBlur={scheduleClose}
+          className={`absolute top-[22px] ${alignRight ? "right-0" : "left-0"} w-[252px] max-w-[78vw] border-2 border-[#0E0E0E] bg-[#FAF9F5] text-[#0E0E0E] shadow-[4px_4px_0_#0E0E0E] p-2.5 space-y-2 text-left`}
+        >
+          <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#D92B2B]">
+            {option.number} / {option.name} — not feasible here
+          </p>
+          <ul className="space-y-2">
+            {option.blockers.map((b, i) => (
+              <li key={i} className="space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className={`font-mono text-[9px] font-bold px-1 border ${
+                      b.kind === "LEGAL"
+                        ? "bg-[#D92B2B] text-white border-[#D92B2B]"
+                        : "bg-[#E7E5DD] text-[#0E0E0E] border-[#0E0E0E]"
+                    }`}
+                  >
+                    {b.kind === "LEGAL" ? "LAW" : "SITE"}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold">{b.clause}</span>
+                </div>
+                <p className="text-[11px] leading-snug">{b.reason}</p>
+                {b.url ? (
+                  <a
+                    href={b.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] underline text-[#0E0E0E] hover:text-[#D92B2B]"
+                  >
+                    {b.sourceTitle}
+                    <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <p className="font-mono text-[10px] text-[#57554F]">{b.sourceTitle}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </span>
+  );
+}
 
 interface RightConceptRailProps {
   result: FeasibilityResult;
@@ -27,11 +133,13 @@ export function RightConceptRail({
   onSelectConcept,
   onOpenBriefModal,
 }: RightConceptRailProps) {
-  const { concepts, rules } = result;
+  const { concepts, rules, typologies } = result;
   const active: ConceptDesign = concepts[activeConceptIndex] ?? concepts[0];
   const [showFloorTable, setShowFloorTable] = useState(false);
   const totalRulesEvaluated = active.passCount + active.failCount;
   const allRulesPass = active.compliant && active.failCount === 0;
+  const feasibleCount = typologies.filter((t) => t.feasible).length;
+  const activeFeasible = typologies.find((t) => t.id === active.id)?.feasible ?? false;
 
   return (
     <aside className="w-full max-w-full min-w-0 lg:w-[360px] xl:w-[405px] shrink-0 border-l-2 border-[#0E0E0E] bg-[#FAF9F5] overflow-y-auto overflow-x-hidden h-full flex flex-col">
@@ -40,13 +148,13 @@ export function RightConceptRail({
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
             <h2 className="text-base font-bold uppercase tracking-wider">
-              CONCEPT DESIGNS ({concepts.length})
+              CONCEPT DESIGNS ({feasibleCount}/{typologies.length})
             </h2>
             <button
               type="button"
               onClick={onOpenBriefModal}
               data-testid="open-proforma-btn"
-              title="Open 4-concept development economics: GDV, build cost, net profit & 2D architectural section"
+              title="Open the development economics of every feasible concept: GDV, build cost, net profit & 2D architectural section"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 border-2 border-[#0E0E0E] bg-[#D92B2B] text-white font-mono text-[10px] font-bold uppercase hover:bg-[#0E0E0E] transition-colors cursor-pointer shrink-0"
             >
               <FileSpreadsheet className="w-3 h-3 shrink-0" />
@@ -89,48 +197,73 @@ export function RightConceptRail({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-2">
-          {concepts.map((c, idx) => {
-            const isSelected = idx === activeConceptIndex;
+        <div
+          className="grid grid-cols-4 gap-1.5"
+          role="radiogroup"
+          aria-label="Concept typologies"
+          data-testid="typology-grid"
+        >
+          {typologies.map((t, i) => {
+            const conceptIdx = concepts.findIndex((c) => c.id === t.id);
+            const isSelected = t.feasible && conceptIdx === activeConceptIndex;
+            const state = !t.feasible ? "disabled" : isSelected ? "active" : "idle";
             return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => onSelectConcept(idx)}
-                className={`w-full text-left p-3.5 border-2 border-[#0E0E0E] transition-colors cursor-pointer ${
-                  isSelected
-                    ? "bg-[#0E0E0E] text-[#F4F3EE]"
-                    : "bg-[#F4F3EE] text-[#0E0E0E] hover:bg-[#E7E5DD]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-base font-bold uppercase tracking-tight">
-                    {c.name}
-                  </span>
-                  <Badge
-                    variant={c.compliant ? "pass" : "fail"}
-                    className="text-[11px]"
-                  >
-                    {c.compliant ? "FITS" : `${c.failCount} FAIL`}
-                  </Badge>
-                </div>
-                <p
-                  className={`text-xs mt-1 ${
-                    isSelected ? "text-[#CFCBC2]" : "text-[#57554F]"
+              <div key={t.id} className="relative min-w-0">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  disabled={!t.feasible}
+                  aria-disabled={!t.feasible}
+                  data-testid={`typology-tile-${t.number}`}
+                  data-feasible={t.feasible}
+                  title={t.feasible ? `${t.number} / ${t.name}: ${t.description}` : undefined}
+                  onClick={() => {
+                    if (t.feasible && conceptIdx >= 0) onSelectConcept(conceptIdx);
+                  }}
+                  className={`w-full h-full min-w-0 flex flex-col items-center gap-0.5 pt-1 pb-1.5 px-0.5 border-2 transition-colors ${
+                    !t.feasible
+                      ? "border-[#BEBAB1] bg-[#ECEAE3] text-[#9C988F] cursor-not-allowed"
+                      : isSelected
+                        ? "border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE] cursor-pointer"
+                        : "border-[#0E0E0E] bg-[#F4F3EE] text-[#0E0E0E] hover:bg-[#E7E5DD] cursor-pointer"
                   }`}
                 >
-                  {c.tagline}
-                </p>
-                <div className="flex items-center gap-4 mt-2.5 font-mono text-xs font-bold">
-                  <span>FAR {c.achievedFar.toFixed(2)}</span>
-                  <span>{Math.round(c.totalFarGfaSqm).toLocaleString()} m²</span>
-                  <span>
-                    {c.floorCount}F · {c.roofDeckHeightM.toFixed(1)}m
+                  <span className="self-start pl-1 font-mono text-[9px] font-bold leading-none">
+                    {t.number}
                   </span>
-                </div>
-              </button>
+                  <TypologyIcon id={t.id} state={state} phase={i} width={62} height={50} />
+                  <span className="font-mono text-[9px] font-bold uppercase leading-tight text-center break-words w-full">
+                    {t.shortName}
+                  </span>
+                </button>
+                {!t.feasible && t.blockers.length > 0 && (
+                  <BlockerInfo option={t} alignRight={i % 4 >= 2} />
+                )}
+              </div>
             );
           })}
+        </div>
+
+        {/* Active concept summary */}
+        <div
+          className="w-full text-left p-3 border-2 border-[#0E0E0E] bg-[#0E0E0E] text-[#F4F3EE]"
+          data-testid="active-concept-card"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-bold uppercase tracking-tight">{active.name}</span>
+            <Badge variant={activeFeasible && active.compliant ? "pass" : "fail"} className="text-[11px] shrink-0">
+              {!activeFeasible ? "BLOCKED" : active.compliant ? "FITS" : `${active.failCount} FAIL`}
+            </Badge>
+          </div>
+          <p className="text-xs mt-1 text-[#CFCBC2] leading-snug">{active.tagline}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 font-mono text-xs font-bold">
+            <span>FAR {active.achievedFar.toFixed(2)}</span>
+            <span>{Math.round(active.totalFarGfaSqm).toLocaleString()} m²</span>
+            <span>
+              {active.floorCount}F · {active.topHeightM.toFixed(1)}m
+            </span>
+          </div>
         </div>
       </section>
 
